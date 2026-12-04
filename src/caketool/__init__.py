@@ -7,9 +7,11 @@ with one config and one interface from experiment to serving:
   environment capture.
 - **data**: data quality checks, dataset/split fingerprints, schema inference and
   enforcement, reproducible splitters (random, stratified, time, group, k-fold).
+- **tracking**: `start_run` records config, seed, environment, git state, params,
+  metrics and artifacts; local SQLite/file tracker by default.
 
-More packages land during the 2.0 pre-releases: ``modeling`` (adapters, trainer, evaluator, tuning), ``tracking`` (runs,
-local tracker, MLflow/W&B), ``registry`` (model versions and aliases), ``serving``
+More packages land during the 2.0 pre-releases: ``modeling`` (adapters, trainer,
+evaluator, tuning), ``registry`` (model versions and aliases), ``serving``
 (batch and online prediction), ``monitoring`` (drift, delayed ground truth),
 ``pipelines`` and the ``caketool`` CLI.
 
@@ -19,8 +21,6 @@ Quick start
 >>> cfg = caketool.load_config("config.yaml", overrides=["seed=7"])
 >>> cfg.config_hash()  # doctest: +SKIP
 """
-
-from .core import ExperimentConfig, load_config, seed_everything
 
 try:
     from ._version import version as __version__
@@ -32,4 +32,7 @@ except ImportError:  # pragma: no cover - only without an installed build
     except PackageNotFoundError:
         __version__ = "unknown"
 
-__all__ = ["ExperimentConfig", "__version__", "load_config", "seed_everything"]
+from .core import ExperimentConfig, load_config, seed_everything  # noqa: E402
+from .tracking import start_run  # noqa: E402
+
+__all__ = ["ExperimentConfig", "__version__", "load_config", "seed_everything", "start_run"]
