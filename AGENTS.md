@@ -2,11 +2,11 @@
 
 Guidance for AI coding agents and human contributors working in this repo.
 
-Caketool is a Python toolkit for data scientists. It covers the lifecycle of a machine
-learning or deep learning problem: exploratory analysis, feature engineering, training,
-evaluation, explainability, calibration, monitoring and experiment tracking. Today it
-focuses on tabular data and gradient-boosted trees; it is designed to grow into deep
-learning and other data types without making the core heavier.
+caketool is an opinionated orchestration and abstraction layer over the machine learning
+lifecycle: config → data checks → split → train → evaluate → track → register → serve →
+monitor. It does not reimplement heavy systems (MLflow, Optuna, FastAPI); it wraps them
+behind small interfaces and runs locally with no server. Version 2.0 is a full rewrite;
+1.x is no longer maintained.
 
 Supports Python 3.10–3.12. Published to [PyPI](https://pypi.org/project/caketool/); docs
 (blog + API reference) at <https://mazino2d.github.io/caketool>.
@@ -18,29 +18,39 @@ and PR descriptions.
 
 ## Design principles
 
-1. **Light core, heavy extras.** The core install stays small. A new framework or service
-   (PyTorch, a cloud SDK, a tracker, a DataFrame engine) goes behind an optional extra:
+1. **Light core, heavy extras.** The core install stays small (numpy, pandas,
+   scikit-learn, scipy, pydantic, pyyaml, joblib, typer). Any other framework or service
+   goes behind an optional extra:
    - declare it in `pyproject.toml` under `[project.optional-dependencies]` and in `all`;
-   - add its install hint to `_INSTALL_HINTS` in `src/caketool/utils/lib_utils.py`;
-   - import it inside the function that needs it, never at module top level, and guard
-     that function with `@require_dependencies(...)`;
-   - regenerate `requirements.txt` with `pip-compile --all-extras pyproject.toml`.
-2. **Familiar APIs.** Follow scikit-learn conventions (`fit` / `transform` / `predict`,
-   `fit` returns `self`, hyperparameters in `__init__`). Where it helps, offer both a
-   stateless function and a fitted estimator for the same operation.
-3. **ML correctness first.** A result that looks good but is wrong is the worst bug here.
-   - No leakage: fit statistics, encoders and early stopping on training data (or the
-     training part of each fold) only; time-based features use only rows strictly before
-     the snapshot time.
-   - Reproducible: anything random takes a `random_state` / seed.
+   - add its install hint to `_INSTALL_HINTS` in `src/caketool/core/deps.py`;
+   - import it inside the function that needs it, never at module top level; guard that
+     function with `@require_dependencies(...)`, or register the plugin lazily with
+     `plugins.register_lazy(kind, name, "module:Name")`.
+2. **Protocol first, plugins everywhere.** Each extension point (model adapter, tracker,
+   registry, splitter, check, drift metric, tuner) is a `typing.Protocol` or ABC, and
+   implementations are looked up by name in `caketool.core.registry.plugins`. Config
+   fields such as `model.type` or `tracking.backend` are plugin names. Third-party
+   plugins use the `caketool.plugins` entry-point group (`"<kind>.<name>"`).
+3. **Local first.** Everything works without a server: the local tracker and registry
+   store SQLite + files under `.caketool/`. MLflow and W&B are alternative backends with
+   the same interface.
+4. **Every run is reproducible.** A run records the resolved config and its hash, the
+   seed, the environment snapshot, the git state and the data/split fingerprints, so
+   `caketool reproduce <run_id>` can re-run it.
+5. **ML correctness first.** A result that looks good but is wrong is the worst bug here.
+   - No leakage: fit statistics, encoders and early stopping on training data only;
+     time-based splits put only rows strictly before the cutoff in training.
+   - Reproducible: anything random takes the run seed.
    - Robust to messy data: NaN, infinities, constant columns, bool and categorical dtypes,
-     empty inputs. Fail with a clear error rather than return a silently wrong number.
-   - Backend parity: when a function supports several backends (pandas, polars, Spark,
-     BigFrames, …), every backend returns the same result for the same input.
+     empty inputs. Fail with a clear `CaketoolError` subclass rather than return a
+     silently wrong number.
    - Compatible with pandas 2 and 3.
-4. **Stable public API.** Users import from the package namespaces (`caketool.model`,
-   `caketool.metric`, …). Renaming or removing a public name is a breaking change: keep a
-   deprecated alias for at least one release and mark the commit with `!`.
+6. **Familiar APIs.** Estimators follow scikit-learn conventions (`fit` / `transform` /
+   `predict`, `fit` returns `self`, hyperparameters in `__init__`).
+7. **Public API.** Users import from the package namespaces (`caketool.core`,
+   `caketool.tracking`, …) and the names re-exported in `caketool/__init__.py`. Until
+   2.0.0 is released the API may change freely; after that, renaming or removing a
+   public name is a breaking change marked with `!`.
 
 ## Commands
 
@@ -55,8 +65,9 @@ ruff check src/ tests/ --fix
 ruff format src/ tests/
 pytest tests/ -v --tb=short
 
-# Dependencies
-pip-compile --all-extras pyproject.toml   # refresh requirements.txt after changing deps
+# Packaging smoke test (CI job package-smoke): clean venv, built wheel, core deps only
+python -m build --wheel && python -m venv /tmp/smoke && /tmp/smoke/bin/pip install dist/*.whl
+PATH="/tmp/smoke/bin:$PATH" bash examples/smoke.sh
 
 # Docs
 pip install -e ".[docs]"
@@ -70,17 +81,23 @@ The docs site is MkDocs (blog in `docs/`) plus the pdoc API reference built into
 ## Layout
 
 ```text
-src/caketool/<domain>/   One package per stage of the workflow (eda, feature, model, metric,
-                         explainability, calibration, monitor, report, experiment, …).
-                         Public names are re-exported in the package __init__.py.
-src/caketool/utils/      Shared helpers: dynamic imports, optional-dependency checks
-tests/test_<module>.py   pytest suite; pythonpath = src, so import caketool directly
-demos/                   Example notebooks (outputs stripped on commit, excluded from ruff)
-docs/blog/posts/         "ML Modeling 101" blog posts; docs/index.md lists them
+src/caketool/core/        Config schema (Pydantic), plugin registry, seed, env capture, errors, logging, deps
+src/caketool/data/        Data quality checks, dataset/split fingerprints, schema, splitters
+src/caketool/modeling/    Model adapters, trainer, evaluator, tuning hook
+src/caketool/tracking/    Run context, local SQLite/file tracker, MLflow/W&B adapters
+src/caketool/registry/    Model versions, aliases (candidate/staging/prod), promotion gates
+src/caketool/serving/     Model bundle, batch/online predictor, input schema validation
+src/caketool/monitoring/  Feature/prediction drift, delayed ground-truth evaluation
+src/caketool/pipelines/   End-to-end lifecycle functions
+src/caketool/cli/         Typer app behind the `caketool` command
+tests/test_<area>.py      pytest suite; pythonpath = src, so import caketool directly
+examples/                 smoke.sh (run by CI against the built wheel), example configs,
+                          kaggle/<competition>/ dogfood notebooks
+docs/blog/posts/          "ML Modeling 101" blog posts; docs/index.md lists them
 ```
 
-A new stage of the workflow (for example deep learning models or text features) gets its
-own package under `src/caketool/`, following the same structure.
+Packages land one per PR during the 2.0 pre-releases; a package that does not exist yet
+is not imported anywhere.
 
 ## Code conventions
 
@@ -100,8 +117,9 @@ own package under `src/caketool/`, following the same structure.
 - pytest, tests grouped in classes (`class TestFoo`) with fixtures for shared data.
 - Every bug fix comes with a test that fails without it; new code covers the edge cases
   in principle 3.
-- Optional backends are tested with mocks injected through `sys.modules` (see
-  `tests/test_experiment_tracker.py`) so the suite runs without cloud credentials.
+- Optional backends are tested with fakes injected through `sys.modules` (or
+  `monkeypatch.setitem(sys.modules, name, None)` to simulate a missing extra) so the suite
+  runs without servers or credentials.
 - Keep tests fast and deterministic: small synthetic data, fixed seeds.
 
 ## Workflow
@@ -111,13 +129,16 @@ own package under `src/caketool/`, following the same structure.
   `!` marks a breaking change.
 - CI (`.github/workflows/`) calls the shared workflows in `mazino2d/github-workflows`.
   The required check `ci / gate` runs ruff and pytest on Python 3.10; `ci-compat` runs
-  pytest on 3.11 and 3.12.
-- Releases: the version comes from git tags (setuptools-scm). Pushing `vX.Y.Z` publishes
-  to PyPI; a tag containing `rc` publishes to TestPyPI.
+  pytest on 3.11 and 3.12; `package-smoke` installs the built wheel in a clean venv and
+  runs `examples/smoke.sh`. When a CLI command lands, add it to `examples/smoke.sh`.
+- Releases: the version comes from git tags (setuptools-scm); tags must be on `main`.
+  `vX.Y.ZaN` / `vX.Y.ZbN` publish pre-releases to PyPI (`pip install --pre`), `vX.Y.Z`
+  publishes a stable release and deploys the docs site. Do not use `rc` tags (they go to
+  TestPyPI). A version on PyPI can never be replaced: tag only when CI is green.
 
 ## Definition of Done
 
 - `ruff check` and `pytest` pass locally; CI is green.
 - New behaviour and bug fixes have tests, including edge cases.
 - Docstrings, package docstring and README match the new API.
-- New dependencies sit behind an extra and `requirements.txt` is regenerated.
+- New dependencies sit behind an extra.

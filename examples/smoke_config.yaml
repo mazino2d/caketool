@@ -1,0 +1,9 @@
+name: smoke
+task: binary
+data:
+  target: y
+model:
+  type: sklearn
+  estimator: sklearn.linear_model.LogisticRegression
+  params:
+    max_iter: 200

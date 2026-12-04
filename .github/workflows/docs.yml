@@ -1,17 +1,14 @@
 name: Docs
 
-# Blog + API reference on GitHub Pages. Pull requests only build; main deploys.
+# Blog + API reference on GitHub Pages. Pull requests only build. Only stable
+# release tags (vX.Y.Z, no a/b/rc suffix) deploy, so the API reference always
+# matches the latest stable release on PyPI. Run manually from a tag to redeploy.
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - "src/**"
-      - "mkdocs.yml"
-      - "pyproject.toml"
-      - ".github/workflows/docs.yml"
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
 
 concurrency:
@@ -30,12 +27,7 @@ jobs:
       id-token: write
     with:
       generator: mkdocs
+      deploy: ${{ github.event_name != 'pull_request' }}
       python-version: "3.10"
       install: pip install -e ".[docs]"
       pre-build: pdoc src/caketool -o docs/api/
-      paths: |
-        docs/**
-        src/**
-        mkdocs.yml
-        pyproject.toml
-        .github/workflows/docs.yml

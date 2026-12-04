@@ -37,6 +37,19 @@ jobs:
       run: |
         pytest tests/ -v --tb=short
 
+  # Build the wheel, install it into a clean venv with core dependencies only
+  # (not editable) and run the example smoke script. Catches packaging and
+  # missing-dependency errors that the editable test install hides.
+  package-smoke:
+    uses: mazino2d/github-workflows/.github/workflows/python-ci.yml@v1
+    with:
+      python-version: "3.10"
+      install: pip install build
+      run: |
+        python -m build --wheel
+        python -m venv /tmp/smoke && /tmp/smoke/bin/pip install dist/*.whl
+        PATH="/tmp/smoke/bin:$PATH" bash examples/smoke.sh
+
   lint:
     if: github.event_name == 'pull_request'
     uses: mazino2d/github-workflows/.github/workflows/lint.yml@v1
