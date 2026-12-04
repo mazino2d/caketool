@@ -118,3 +118,13 @@ notebook.ipynb
 wandb/
 # shared MkDocs base config, fetched at build time
 /.mkdocs/
+
+# caketool local tracking/registry store
+.caketool/
+
+# generated API reference (CI builds it)
+/docs/api/
+
+# training side outputs
+catboost_info/
+optuna.db

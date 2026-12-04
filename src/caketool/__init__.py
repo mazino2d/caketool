@@ -1,39 +1,34 @@
-"""caketool — Machine learning toolkit for data scientists.
+"""caketool: an opinionated layer over the machine learning lifecycle.
 
-Provides end-to-end utilities for building, evaluating, explaining and
-monitoring machine learning models, including:
+caketool ties together the steps between a dataset and a monitored model in production,
+with one config and one interface from experiment to serving:
 
-- **eda** – Exploratory data analysis (profiles, univariate/bivariate plots,
-  correlation matrices).
-- **feature** – Window-based feature engineering across multiple backends
-  (pandas, polars, Spark, BigQuery BigFrames).
-- **model** – XGBoost-based binary and multiclass classifiers with a built-in
-  preprocessing pipeline, ensemble utilities, and feature selection.
-- **metric** – Association metrics (Pearson, Spearman, Eta, Cramér's V),
-  Gini coefficient, and Population Stability Index (PSI).
-- **calibration** – Post-hoc score calibration via normal distribution
-  transformation (stateless function or fit/transform estimator).
-- **explainability** – SHAP-based global and local model explanations.
-- **experiment** – Unified experiment tracking interface for Vertex AI,
-  MLflow, and Weights & Biases.
-- **monitor** – Drift detection (adversarial classification).
-- **report** – Risk score segmentation and band reporting.
-- **utils** – Dynamic imports and optional-dependency checks.
+- **core**: validated experiment config (YAML + overrides), plugin registry, seeding,
+  environment capture.
+
+More packages land during the 2.0 pre-releases: ``data`` (quality checks, fingerprints,
+splitters), ``modeling`` (adapters, trainer, evaluator, tuning), ``tracking`` (runs,
+local tracker, MLflow/W&B), ``registry`` (model versions and aliases), ``serving``
+(batch and online prediction), ``monitoring`` (drift, delayed ground truth),
+``pipelines`` and the ``caketool`` CLI.
 
 Quick start
 -----------
->>> import caketool.eda as eda
->>> import pandas as pd
->>> df = pd.read_csv("data.csv")
->>> eda.profile(df)
+>>> import caketool
+>>> cfg = caketool.load_config("config.yaml", overrides=["seed=7"])
+>>> cfg.config_hash()  # doctest: +SKIP
 """
+
+from .core import ExperimentConfig, load_config, seed_everything
 
 try:
     from ._version import version as __version__
-except ImportError:
+except ImportError:  # pragma: no cover - only without an installed build
     from importlib.metadata import PackageNotFoundError, version
 
     try:
         __version__ = version("caketool")
     except PackageNotFoundError:
         __version__ = "unknown"
+
+__all__ = ["ExperimentConfig", "__version__", "load_config", "seed_everything"]

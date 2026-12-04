@@ -5,47 +5,46 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "caketool"
 dynamic = ["version"]
-description = "Machine learning toolkit for data scientists: EDA, features, training, evaluation, explainability and monitoring"
+description = "Opinionated ML lifecycle layer: reproducible training, tracking, model registry, serving and drift monitoring"
 readme = "README.md"
 authors = [{ name = "Khoi Do", email = "khoidd@outlook.com" }]
 license = "MIT"
 classifiers = [
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
 ]
-keywords = ["cake", "data-science", "machine-learning", "deep-learning", "mlops"]
+keywords = ["machine-learning", "mlops", "experiment-tracking", "model-registry", "drift"]
+requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
     "pandas>=2.0",
     "scikit-learn>=1.3",
     "scipy>=1.10",
-    "tqdm>=4.60",
-    "xgboost>=2.0",
-    "category-encoders>=2.6",
-    "python-dotenv>=1.0",
-    "shap>=0.45",
-    "plotly>=5.0",
-    "nbformat>=5.0",
+    "pydantic>=2.5",
+    "pyyaml>=6.0",
+    "joblib>=1.3",
+    "typer>=0.12",
 ]
-requires-python = ">=3.10"
 
 [project.optional-dependencies]
-onprem = ["mlflow>=2.0"]
-gcp = [
-    "google-cloud-aiplatform>=1.50",
-    "google-cloud-bigquery>=3.0",
-    "google-cloud-storage>=2.0",
-    "bigframes>=1.0",
-]
+xgboost = ["xgboost>=2.0"]
+lightgbm = ["lightgbm>=4.0"]
+optuna = ["optuna>=3.5"]
+mlflow = ["mlflow>=2.10"]
 wandb = ["wandb>=0.17"]
-spark = ["pyspark>=3.3"]
-polars = ["polars>=0.20.29"]
+serve = ["fastapi>=0.110", "uvicorn>=0.27", "httpx>=0.27"]
+parquet = ["pyarrow>=14.0"]
 all = [
-    "caketool[onprem]",
-    "caketool[gcp]",
+    "caketool[xgboost]",
+    "caketool[lightgbm]",
+    "caketool[optuna]",
+    "caketool[mlflow]",
     "caketool[wandb]",
-    "caketool[spark]",
-    "caketool[polars]",
+    "caketool[serve]",
+    "caketool[parquet]",
 ]
 docs = [
     "pdoc>=14.0",
@@ -53,16 +52,13 @@ docs = [
 ]
 dev = [
     "build",
-    "twine",
-    "pip-tools",
     "pytest",
-    "ipykernel",
     "ruff==0.15.7",
     "pre-commit",
 ]
 
 [project.scripts]
-caketool = "caketool.__main__:main"
+caketool = "caketool.cli:main"
 
 [project.urls]
 Homepage = "https://mazino2d.github.io/caketool"
@@ -79,7 +75,6 @@ testpaths = ["tests"]
 line-length = 120
 target-version = "py310"
 src = ["src"]
-exclude = ["demos/"]
 
 [tool.ruff.lint]
 select = [

@@ -1,257 +1,86 @@
-# Caketool
+# caketool
 
-A Python toolkit for data scientists working on machine learning and deep learning problems.
-Provides EDA, feature engineering, model training, explainability, experiment tracking, drift detection, calibration, and metrics — all designed for production-ready ML pipelines.
+An opinionated layer over the machine learning lifecycle: one config and one interface from
+experiment to production.
+
+- **Reproducible**: every run records its resolved config, seed, environment and data
+  fingerprint, and can be re-run from them.
+- **Low boilerplate**: params, metrics, artifacts and environment metadata are tracked
+  without extra code.
+- **Dev → prod with the same interface**: the model you train is the one you register,
+  serve in batch or online, and monitor for drift.
+
+caketool does not replace MLflow, Optuna or FastAPI: it ties them together behind small,
+pluggable interfaces, and runs locally with no server.
+
+> **Status:** 2.0 is a full rewrite and is in progress. 1.x stays on PyPI but is no longer
+> maintained. Pre-releases are published as `2.0.0aN` / `2.0.0bN`:
+> `pip install --pre caketool`.
 
 Supports Python 3.10–3.12.
-
----
 
 ## Installation
 
 ```bash
-# Core (pandas, numpy, scikit-learn, xgboost, shap, plotly)
-pip install caketool
-
-# Optional extras
-pip install "caketool[onprem]"   # MLflow tracking
-pip install "caketool[gcp]"      # Vertex AI, BigQuery, GCS, BigFrames
-pip install "caketool[wandb]"    # Weights & Biases tracking
-pip install "caketool[spark]"    # PySpark feature backend
-pip install "caketool[polars]"   # Polars feature backend
-
-# Everything
-pip install "caketool[all]"
+pip install --pre caketool                 # core: config, data, tracking, registry, sklearn models
+pip install --pre "caketool[xgboost]"      # XGBoost adapter
+pip install --pre "caketool[lightgbm]"     # LightGBM adapter
+pip install --pre "caketool[optuna]"       # hyperparameter tuning
+pip install --pre "caketool[mlflow]"       # MLflow tracker and registry
+pip install --pre "caketool[wandb]"        # Weights & Biases tracker
+pip install --pre "caketool[serve]"        # online serving (FastAPI)
+pip install --pre "caketool[all]"
 ```
 
----
+## Quick start
 
-## Quick Start
-
-### EDA
+```yaml
+# config.yaml
+name: churn
+task: binary
+seed: 42
+data:
+  path: data/churn.csv
+  target: churned
+  id_columns: [customer_id]
+model:
+  type: sklearn
+  estimator: sklearn.ensemble.HistGradientBoostingClassifier
+  params:
+    max_depth: 6
+```
 
 ```python
-from caketool import eda
+import caketool
 
-# Dataset overview
-eda.profile(df)
-eda.plot_correlations(df)
-
-# Univariate
-eda.plot_numeric_distribution(df["age"])
-eda.plot_categorical_frequency(df["category"])
-
-# Bivariate
-eda.plot_scatter(df, x="income", y="spend", color_by="segment")
-eda.plot_distribution_by_group(df, cat_col="segment", num_col="income", mode="box")
+cfg = caketool.load_config("config.yaml", overrides=["model.params.max_depth=4"])
+print(cfg.config_hash())
 ```
-
-### Feature Generation
-
-```python
-from caketool.feature import generate_features_by_window
-
-result = generate_features_by_window(
-    df,
-    client_id_col="user_id",
-    report_date_col="event_date",
-    fs_event_timestamp="snapshot_date",
-    numeric_cols=("amount", "balance"),
-    string_cols=("category",),
-    boolean_cols=("is_active",),
-    lookback_days=(0, 7, 30),   # 0 = lifetime (all rows before the snapshot)
-    backend="pandas",           # "pandas" | "polars" | "spark" | "bigframes"
-)
-```
-
-Only rows with `report_date < fs_event_timestamp` are used, for every window including lifetime.
-
-### Model Training
-
-```python
-from caketool.model import BinaryBoostTree, ModelConfig
-
-model = BinaryBoostTree(ModelConfig(n_estimators=500))
-model.fit(X_train, y_train, eval_set=[(X_val, y_val)], early_stopping_rounds=50)
-proba = model.predict_proba(X_test)[:, 1]
-importance = model.get_feature_importance()
-```
-
-`MulticlassBoostTree` has the same API for multiclass targets. The built-in pipeline handles infinities, outliers, categorical encoding (out-of-fold target encoding by default) and feature selection; missing values are left to XGBoost.
-
-### Out-of-Fold Cross-Validation
-
-```python
-from caketool.model import BaseEnsemble, BinaryBoostTree
-
-models, oof_preds, oof_labels = BinaryBoostTree.fit_oof(
-    X_train, y_train, n_splits=5, early_stopping_rounds=50
-)
-ensemble = BaseEnsemble(models)
-proba = ensemble.predict_proba(X_test)[:, 1]
-labels = ensemble.predict(X_test)  # argmax of the averaged probabilities
-```
-
-With early stopping, each fold stops on a split of its own training data, so OOF predictions stay unbiased.
-
-### Explainability
-
-```python
-from caketool.explainability import PermutationExplainer
-
-explainer = PermutationExplainer(model=model)  # pass class_index=k for multiclass models
-explainer.fit(X_test)
-
-# Global feature importance
-importance = explainer.get_feature_importance()
-
-# Local explanation for a single sample
-local = explainer.get_local_explanation(row_index=0)
-
-# Visualize
-explainer.show_summary()
-explainer.show_waterfall(row_index=0)
-explainer.show_dependence(feature="income")
-```
-
-### Score Calibration
-
-```python
-from caketool.calibration import NormalScoreCalibrator, calibrate_score_to_normal
-
-# Stateless
-calibrated = calibrate_score_to_normal(raw_scores)
-
-# Standardised with statistics from a reference set (safe for per-row scoring)
-calibrator = NormalScoreCalibrator().fit(train_scores)
-calibrated = calibrator.transform(new_scores)
-```
-
-### Metrics
-
-```python
-from caketool.metric import gini, psi
-
-print(gini(y_true, y_pred))          # Gini coefficient, in [-1, 1]
-print(psi(expected, actual))          # Population Stability Index
-```
-
-`psi` uses open-ended outer bins, so values outside the reference range are counted, and missing values get their own bin.
-
-### Risk Report
-
-```python
-from caketool.report import describe_risk_score
-
-report = describe_risk_score(score_df, pred_col="score", label_col="label")
-```
-
-### Drift Detection
-
-```python
-from caketool.monitor import AdversarialModel
-
-adv = AdversarialModel(random_state=0)
-adv.fit(reference_df, current_df)
-print(adv.auc_score)               # ~0.5 = no drift, close to 1 = strong drift
-drift = adv.get_drift_features()   # features ranked by contribution to drift
-```
-
-### Experiment Tracking
-
-```python
-from caketool.experiment import create_tracker
-
-# MLflow
-with create_tracker("mlflow", experiment_name="my-exp", run_name="run-001") as tracker:
-    tracker.log_params({"lr": 0.01, "depth": 6})
-    tracker.log_metrics({"gini": 0.72})
-    tracker.log_pickle(model, "model")
-
-# Vertex AI
-with create_tracker("vertex_ai", experiment_name="my-exp", run_name="run-001",
-                    project="my-gcp-project", location="us-central1",
-                    bucket_name="my-bucket") as tracker:
-    tracker.log_params({"lr": 0.01})
-```
-
----
-
-## API Overview
-
-| Module | Key exports | Description |
-| ------ | ----------- | ----------- |
-| `caketool.eda` | `profile`, `plot_correlations`, `plot_scatter`, `plot_distribution_by_group`, `rank_associations` | Exploratory data analysis with Plotly |
-| `caketool.feature` | `generate_features_by_window` | Multi-backend aggregated feature engineering |
-| `caketool.model` | `BinaryBoostTree`, `MulticlassBoostTree`, `BaseEnsemble`, `VotingModel`, `ModelConfig` | XGBoost training & ensemble |
-| `caketool.model.preprocess` | `FeatureEncoder`, `FeatureRemover`, `ColinearFeatureRemover`, `UnivariateFeatureRemover`, `InfinityHandler`, `MissingValueImputer`, `OutlierClipper` | sklearn-compatible preprocessing transformers |
-| `caketool.explainability` | `PermutationExplainer` | SHAP-based model-agnostic explainability |
-| `caketool.calibration` | `calibrate_score_to_normal`, `NormalScoreCalibrator` | Normal distribution score calibration |
-| `caketool.metric` | `association`, `gini`, `psi`, `psi_from_distribution` | Association, classification and stability metrics |
-| `caketool.report` | `describe_risk_score` | Risk score band report |
-| `caketool.monitor` | `AdversarialModel` | Dataset drift detection |
-| `caketool.experiment` | `create_tracker`, `MLflowTracker`, `VertexAITracker`, `WandbTracker` | Experiment tracking abstraction |
-
----
-
-## Development
 
 ```bash
-conda create -n caketool python=3.10
-conda activate caketool
-pip-compile pyproject.toml --all-extras
-pip install -e ".[dev,all]"
-pre-commit install
+caketool validate-config config.yaml --set seed=7
 ```
 
-### Linting
+Training, tracking, registry, serving and monitoring land during the 2.0 pre-releases.
 
-Pre-commit hooks run ruff automatically on commit. To run manually:
+## Modules
 
-```bash
-ruff check src/ tests/ --fix  # Lint and auto-fix
-ruff format src/ tests/        # Format code
-pre-commit run --all-files     # Run all hooks
-```
+| Package | Purpose |
+|---|---|
+| `caketool.core` | Config schema, plugin registry, seeding, environment capture, errors |
+| `caketool.data` | Data quality checks, dataset and split fingerprints, splitters |
+| `caketool.modeling` | Model adapters, trainer, evaluator, tuning hook |
+| `caketool.tracking` | Run context, local SQLite/file tracker, MLflow and W&B adapters |
+| `caketool.registry` | Model versions, aliases (candidate/staging/prod), promotion gates |
+| `caketool.serving` | Model bundle, batch and online predictor, input schema validation |
+| `caketool.monitoring` | Feature and prediction drift, delayed ground-truth evaluation |
+| `caketool.pipelines` | End-to-end lifecycle functions |
+| `caketool.cli` | `caketool` command line |
 
-### Tests
+## Documentation
 
-```bash
-pytest tests/ -v --tb=short
-```
+Blog and API reference: <https://mazino2d.github.io/caketool>
 
-### Docs
+## License
 
-```bash
-pip install -e ".[docs]"
-pdoc src/caketool   # Preview at http://localhost:8080
-```
-
-The API reference is generated from docstrings with pdoc and published to [GitHub Pages](https://mazino2d.github.io/caketool) on every push to `main`.
-
----
-
-## Publishing
-
-Version is automatically derived from git tags via `setuptools-scm`.
-
-```bash
-# Test on TestPyPI (RC/beta/alpha tags)
-git tag v1.8.0-rc1
-git push origin v1.8.0-rc1
-
-# Publish to PyPI (stable tags)
-git tag v1.8.0
-git push origin v1.8.0
-```
-
-GitHub Actions builds and publishes automatically on tag push.
-
----
-
-## Local Development
-
-```bash
-python -m pip install -e .
-python -c "from caketool import __version__; print(__version__)"
-```
+MIT

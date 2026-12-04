@@ -1,6 +1,4 @@
-from . import __version__
+from caketool.cli import main
 
-
-def main():
-    print(f"caketool v{__version__}")
-    print("Cake DS Team")
+if __name__ == "__main__":
+    main()
