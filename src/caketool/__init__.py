@@ -5,9 +5,10 @@ with one config and one interface from experiment to serving:
 
 - **core**: validated experiment config (YAML + overrides), plugin registry, seeding,
   environment capture.
+- **data**: data quality checks, dataset/split fingerprints, schema inference and
+  enforcement, reproducible splitters (random, stratified, time, group, k-fold).
 
-More packages land during the 2.0 pre-releases: ``data`` (quality checks, fingerprints,
-splitters), ``modeling`` (adapters, trainer, evaluator, tuning), ``tracking`` (runs,
+More packages land during the 2.0 pre-releases: ``modeling`` (adapters, trainer, evaluator, tuning), ``tracking`` (runs,
 local tracker, MLflow/W&B), ``registry`` (model versions and aliases), ``serving``
 (batch and online prediction), ``monitoring`` (drift, delayed ground truth),
 ``pipelines`` and the ``caketool`` CLI.

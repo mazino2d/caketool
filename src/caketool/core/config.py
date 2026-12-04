@@ -27,7 +27,11 @@ class DataConfig(_Section):
     """Where the data is and what its columns mean.
 
     ``features`` ``None`` means every column except ``target``, ``id_columns``,
-    ``time_column`` and ``drop_columns``.
+    ``time_column``, ``group_column`` and ``drop_columns``.
+
+    ``checks`` names the data quality checks to run (``None``: the default set);
+    ``check_params`` passes options per check, e.g. ``{"missing_rate": {"warn": 0.5}}``;
+    ``fail_on`` decides which level stops a pipeline.
     """
 
     path: str | None = None
@@ -38,6 +42,9 @@ class DataConfig(_Section):
     time_column: str | None = None
     group_column: str | None = None
     drop_columns: list[str] = Field(default_factory=list)
+    checks: list[str] | None = None
+    check_params: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    fail_on: Literal["error", "warn", "never"] = "error"
 
     @model_validator(mode="after")
     def _check_roles(self) -> "DataConfig":
