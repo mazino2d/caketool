@@ -27,7 +27,7 @@ def load_dataset(path: str | Path, format: str = "auto") -> pd.DataFrame:
         check_dependencies("pyarrow")
         return pd.read_parquet(path)
     if format == "csv":
-        return pd.read_csv(path)
+        return pd.read_csv(path, float_precision="round_trip")  # exact floats on pandas 2 too
     raise ConfigError(f"Unsupported data format {format!r}")
 
 

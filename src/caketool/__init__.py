@@ -13,10 +13,11 @@ with one config and one interface from experiment to serving:
   task-aware metrics, Optuna tuning, and the end-to-end `Trainer`.
 - **registry**: model versions registered from training runs, aliases
   (candidate/staging/prod) and promotion gates.
+- **serving**: `ModelBundle` and the schema-checked `Predictor` for DataFrames, batch
+  files and a FastAPI service; prediction logs for monitoring.
 
-More packages land during the 2.0 pre-releases: ``serving``
-(batch and online prediction), ``monitoring`` (drift, delayed ground truth),
-``pipelines`` and the ``caketool`` CLI.
+More packages land during the 2.0 pre-releases: ``monitoring`` (drift, delayed ground
+truth), ``pipelines`` and the ``caketool`` CLI.
 
 Quick start
 -----------
@@ -24,6 +25,7 @@ Quick start
 >>> cfg = caketool.load_config("config.yaml", overrides=["seed=7"])
 >>> result = caketool.Trainer(cfg).fit()  # doctest: +SKIP
 >>> result.metrics["test.auc"]  # doctest: +SKIP
+>>> caketool.Predictor.from_registry("churn@prod").predict_frame(new_df)  # doctest: +SKIP
 """
 
 try:
@@ -38,6 +40,16 @@ except ImportError:  # pragma: no cover - only without an installed build
 
 from .core import ExperimentConfig, load_config, seed_everything  # noqa: E402
 from .modeling import Trainer  # noqa: E402
+from .serving import ModelBundle, Predictor  # noqa: E402
 from .tracking import start_run  # noqa: E402
 
-__all__ = ["ExperimentConfig", "Trainer", "__version__", "load_config", "seed_everything", "start_run"]
+__all__ = [
+    "ExperimentConfig",
+    "ModelBundle",
+    "Predictor",
+    "Trainer",
+    "__version__",
+    "load_config",
+    "seed_everything",
+    "start_run",
+]

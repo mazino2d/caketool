@@ -155,3 +155,18 @@ class TestErrors:
         X, y = make_data("binary")
         with pytest.raises(ImportError, match=r"caketool\[xgboost\]"):
             build_model(ModelConfig(type="xgboost"), "binary").fit(X, y)
+
+
+def test_lightgbm_predict_has_no_feature_name_warning():
+    """Regression for #30: LightGBM < 4.7 warned at every predict on array input."""
+    import warnings
+
+    pytest.importorskip("lightgbm")
+    X, y = make_data("binary")
+    X["c"] = X["c"].replace({"x": "x{1}"})  # JSON characters LightGBM rejects in names
+    model = build_model(ModelConfig(type="lightgbm", categorical="onehot", early_stopping_rounds=5), "binary")
+    model.fit(X[:200], y[:200], X[200:], y[200:])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model.predict_proba(X)
+    assert set(model.feature_importance().index) == {"a", "b", "c"}
