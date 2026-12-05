@@ -56,14 +56,16 @@ registry:
 """
 
 KAGGLE = {
-    "train": "/kaggle/input/home-credit-default-risk/application_train.csv",
-    "test": "/kaggle/input/home-credit-default-risk/application_test.csv",
+    "train": "application_train.csv",
+    "test": "application_test.csv",
     "id_column": "SK_ID_CURR",
     "submission_column": "TARGET",
     "output": "proba",  # "label" or "proba"
 }
 
 # --- generic runner (identical in every dogfood notebook) ------------------------------
+import pathlib  # noqa: E402
+
 import pandas as pd  # noqa: E402
 import yaml  # noqa: E402
 
@@ -72,12 +74,21 @@ from caketool.data import DataSchema  # noqa: E402
 from caketool.registry import get_registry, register_run  # noqa: E402
 from caketool.tracking import get_tracker  # noqa: E402
 
+
+def find_input(name: str) -> str:
+    """Locate a competition file: Kaggle has mounted data under several layouts."""
+    hits = sorted(pathlib.Path("/kaggle/input").rglob(name))
+    if not hits:
+        raise FileNotFoundError(f"{name} not found under /kaggle/input")
+    return str(hits[0])
+
+
 caketool.core.set_verbosity("INFO")
 print("caketool", caketool.__version__)
 
 cfg = caketool.load_config(yaml.safe_load(CONFIG))
-train = pd.read_csv(KAGGLE["train"])
-test = pd.read_csv(KAGGLE["test"])
+train = pd.read_csv(find_input(KAGGLE["train"]))
+test = pd.read_csv(find_input(KAGGLE["test"]))
 
 result = caketool.Trainer(cfg).fit(train)
 print("Quality findings:\n" + result.quality.summary("warn"))
