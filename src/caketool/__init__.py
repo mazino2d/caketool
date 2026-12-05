@@ -11,8 +11,10 @@ with one config and one interface from experiment to serving:
   metrics and artifacts; local SQLite/file tracker by default.
 - **modeling**: scikit-learn/XGBoost/LightGBM adapters with built-in preprocessing,
   task-aware metrics, Optuna tuning, and the end-to-end `Trainer`.
+- **registry**: model versions registered from training runs, aliases
+  (candidate/staging/prod) and promotion gates.
 
-More packages land during the 2.0 pre-releases: ``registry`` (model versions and aliases), ``serving``
+More packages land during the 2.0 pre-releases: ``serving``
 (batch and online prediction), ``monitoring`` (drift, delayed ground truth),
 ``pipelines`` and the ``caketool`` CLI.
 
