@@ -165,7 +165,7 @@ class TestRegisterRun:
         assert version.metrics["test.auc"] == result.metrics["test.auc"]
         assert version.tags["config_hash"] == cfg.config_hash()
         path = registry.version_path("churn", 1)
-        assert {"schema.json", "config.yaml", "quality.json"} <= {p.name for p in path.iterdir()}
+        assert {"schema.json", "config.yaml", "quality.json", "reference.json"} <= {p.name for p in path.iterdir()}
         model = registry.load_model("churn")
         np.testing.assert_array_equal(model.predict_proba(df[["a", "b"]]), result.model.predict_proba(df[["a", "b"]]))
 

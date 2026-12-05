@@ -15,9 +15,10 @@ with one config and one interface from experiment to serving:
   (candidate/staging/prod) and promotion gates.
 - **serving**: `ModelBundle` and the schema-checked `Predictor` for DataFrames, batch
   files and a FastAPI service; prediction logs for monitoring.
+- **monitoring**: reference profiles saved with every model version, `DriftDetector`
+  (PSI, JS, KS, chi-square) and performance over time with delayed ground truth.
 
-More packages land during the 2.0 pre-releases: ``monitoring`` (drift, delayed ground
-truth), ``pipelines`` and the ``caketool`` CLI.
+More lands during the 2.0 pre-releases: ``pipelines`` and the full ``caketool`` CLI.
 
 Quick start
 -----------
@@ -40,10 +41,12 @@ except ImportError:  # pragma: no cover - only without an installed build
 
 from .core import ExperimentConfig, load_config, seed_everything  # noqa: E402
 from .modeling import Trainer  # noqa: E402
+from .monitoring import DriftDetector  # noqa: E402
 from .serving import ModelBundle, Predictor  # noqa: E402
 from .tracking import start_run  # noqa: E402
 
 __all__ = [
+    "DriftDetector",
     "ExperimentConfig",
     "ModelBundle",
     "Predictor",
