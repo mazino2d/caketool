@@ -181,6 +181,7 @@ class DriftReport(BaseModel):
             f"Drift report ({self.n_rows} rows, metric={self.thresholds.metric}): status={self.status}, "
             f"{len(self.drifted)} drift, {len(self.warned)} warn, {len(self.missing)} missing "
             f"of {len(self.features)} features"
+            + (f", prediction={self.prediction.status}" if self.prediction is not None else "")
         ]
         if self.prediction is not None:
             p = self.prediction

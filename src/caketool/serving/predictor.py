@@ -21,7 +21,7 @@ import pandas as pd
 from caketool.core.deps import check_dependencies
 from caketool.core.errors import ConfigError, SchemaError
 from caketool.core.logging import get_logger
-from caketool.data.schema import SchemaReport
+from caketool.data.schema import SchemaIssue, SchemaReport
 from caketool.registry.base import ModelRegistry
 
 from .bundle import ModelBundle
@@ -57,6 +57,7 @@ class Predictor:
         if not 0 < self.threshold < 1:
             raise ConfigError(f"threshold must be in (0, 1), got {self.threshold}")
         self.last_report: SchemaReport | None = None
+        self._warned: set[frozenset] = set()
 
     def __repr__(self) -> str:
         return f"Predictor(ref={self.ref!r}, task={self.task!r})"
@@ -98,10 +99,12 @@ class Predictor:
         schema = self.bundle.schema
         if schema is not None:
             return schema.check(df)
-        from caketool.data.schema import SchemaIssue
-
         missing = [f for f in self.features if f not in df.columns]
-        return SchemaReport(issues=[SchemaIssue(level="error", column=c, message="missing column") for c in missing])
+        return SchemaReport(
+            issues=[
+                SchemaIssue(level="error", column=c, message="missing column", kind="missing_column") for c in missing
+            ]
+        )
 
     def prepare(self, df: pd.DataFrame) -> pd.DataFrame:
         """Validate ``df`` and return the feature columns in training order."""
@@ -109,10 +112,19 @@ class Predictor:
         self.last_report = report
         report.raise_for_errors()
         if report.warnings:
-            lines = "\n".join(f"  {i.column}: {i.message}" for i in report.warnings)
             if self.strict:
+                lines = "\n".join(f"  {i.column}: {i.message}" for i in report.warnings)
                 raise SchemaError(f"Input has schema warnings (strict mode):\n{lines}")
-            logger.warning("%s: %d schema warning(s) on %d rows:\n%s", self.ref, len(report.warnings), len(df), lines)
+            signature = frozenset((i.column, i.kind) for i in report.warnings)
+            log = logger.debug if signature in self._warned else logger.warning
+            self._warned.add(signature)
+            log(
+                "%s: %d schema warning(s) on %d rows (full list: last_report):\n%s",
+                self.ref,
+                len(report.warnings),
+                len(df),
+                report.summary(),
+            )
         return df[self.features]
 
     # -- scoring ------------------------------------------------------------------------

@@ -67,11 +67,21 @@ class QualityReport(BaseModel):
         if self.failed(fail_on):
             raise DataQualityError("Data quality check failed:\n" + self.summary(fail_on))
 
-    def summary(self, min_level: Level = "info") -> str:
+    def summary(self, min_level: Level = "info", max_per_check: int = 5) -> str:
+        """Findings at ``min_level`` or above; a check with many column findings lists the
+        first ``max_per_check`` and counts the rest."""
         lines = []
+        counts: dict[tuple[str, str], int] = {}
         for r in self.at_least(min_level):
+            key = (r.check, r.level)
+            counts[key] = counts.get(key, 0) + 1
+            if counts[key] > max_per_check:
+                continue
             where = f" [{r.column}]" if r.column else ""
             lines.append(f"  {r.level.upper():5} {r.check}{where}: {r.message}")
+        for (check, level), n in counts.items():
+            if n > max_per_check:
+                lines.append(f"  {level.upper():5} {check}: … {n - max_per_check} more column(s)")
         return "\n".join(lines) or "  no findings"
 
     def merge(self, other: "QualityReport") -> "QualityReport":

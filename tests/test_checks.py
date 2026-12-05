@@ -147,3 +147,12 @@ def test_leakage_regression_spearman():
     df = pd.DataFrame({"x": x, "noise": rng.normal(size=100), "y": np.exp(x)})
     cols = [r.column for r in run_checks(df, DataConfig(target="y"), "regression").results if r.check == "leakage"]
     assert cols == ["x"]
+
+
+def test_summary_truncates_per_check():
+    from caketool.data.checks import CheckResult, QualityReport
+
+    results = [CheckResult(check="missing_rate", level="warn", message="x", column=f"c{i}") for i in range(12)]
+    results.append(CheckResult(check="constant", level="warn", message="y", column="k"))
+    text = QualityReport(results=results).summary("warn", max_per_check=4)
+    assert text.count("missing_rate [") == 4 and "missing_rate: … 8 more column(s)" in text and "constant [k]" in text
