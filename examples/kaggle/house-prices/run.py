@@ -1,4 +1,4 @@
-"""caketool dogfood: House Prices (regression on log price).
+"""caketool dogfood: House Prices (regression, log1p target transform).
 
 Kaggle kernel script. Only the CONFIG / KAGGLE blocks are meant to change between
 competitions; the code below them is the same for every dogfood notebook.
@@ -7,7 +7,7 @@ competitions; the code below them is the same for every dogfood notebook.
 import subprocess
 import sys
 
-CAKETOOL_VERSION = "2.0.0b1"
+CAKETOOL_VERSION = "2.0.0b2"
 subprocess.run(
     [sys.executable, "-m", "pip", "install", "-q", "--pre", f"caketool[lightgbm]=={CAKETOOL_VERSION}"],
     check=True,
@@ -28,6 +28,7 @@ split:
   test_size: 0.15
 model:
   type: lightgbm
+  target_transform: log1p  # competition metric is RMSE on log(SalePrice)
   early_stopping_rounds: 100
   params:
     n_estimators: 3000
@@ -38,7 +39,7 @@ model:
     subsample_freq: 1
     colsample_bytree: 0.5
 evaluation:
-  primary_metric: rmse
+  primary_metric: rmsle
 tracking:
   uri: /kaggle/working/.caketool
 registry:
@@ -54,13 +55,11 @@ KAGGLE = {
     "id_column": "Id",
     "submission_column": "SalePrice",
     "output": "label",  # "label" (prediction) or "proba" (score)
-    "log_target": True,  # competition metric is RMSE on log(SalePrice)
 }
 
 # --- generic runner (identical in every dogfood notebook) ------------------------------
 import pathlib  # noqa: E402
 
-import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import yaml  # noqa: E402
 
@@ -85,8 +84,6 @@ print("caketool", caketool.__version__)
 cfg = caketool.load_config(yaml.safe_load(CONFIG))
 train = pd.read_csv(find_input(KAGGLE["train"]))
 test = pd.read_csv(find_input(KAGGLE["test"]))
-if KAGGLE.get("log_target"):
-    train[cfg.data.target] = np.log1p(train[cfg.data.target])
 
 # train -> evaluate -> track -> register -> promote to @prod behind the gate
 result = run_training_pipeline(cfg, train, promote_to="prod")
@@ -99,8 +96,6 @@ ref = f"{result.version.name}@prod" if result.promotion.promoted else result.ver
 predictor = Predictor.from_registry(ref, cfg.registry.uri)
 pred = predictor.predict_frame(test, id_columns=[KAGGLE["id_column"]], output="all")
 values = pred["score"] if KAGGLE["output"] == "proba" else pred["prediction"]
-if KAGGLE.get("log_target"):
-    values = np.expm1(values)
 submission = pd.DataFrame({KAGGLE["id_column"]: pred[KAGGLE["id_column"]], KAGGLE["submission_column"]: values})
 submission.to_csv("/kaggle/working/submission.csv", index=False)
 print(submission.head())

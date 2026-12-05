@@ -147,6 +147,15 @@ def r2(y, p):
     return skm.r2_score(y, p) if len(y) > 1 else float("nan")
 
 
+@register_metric("rmsle", "value", R, greater_is_better=False)
+def rmsle(y, p):
+    """RMSE of ``log(1 + y)`` vs ``log(1 + p)``; NaN if any value is <= -1."""
+    y, p = np.asarray(y, dtype=float), np.asarray(p, dtype=float)
+    if (y <= -1).any() or (p <= -1).any():
+        return float("nan")
+    return float(np.sqrt(np.mean((np.log1p(y) - np.log1p(p)) ** 2)))
+
+
 @register_metric("mape", "value", R, greater_is_better=False)
 def mape(y, p):
     return skm.mean_absolute_percentage_error(y, p)

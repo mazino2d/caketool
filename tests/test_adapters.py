@@ -170,3 +170,45 @@ def test_lightgbm_predict_has_no_feature_name_warning():
         warnings.simplefilter("error")
         model.predict_proba(X)
     assert set(model.feature_importance().index) == {"a", "b", "c"}
+
+
+@pytest.mark.parametrize("model_type", ["sklearn", "lightgbm"])
+def test_log1p_target_transform(model_type, tmp_path):
+    """#38: fit on log1p(y), predict on the original scale."""
+    if model_type == "lightgbm":
+        pytest.importorskip("lightgbm")
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame({"a": rng.normal(size=500), "b": rng.normal(size=500)})
+    y = np.exp(11 + 0.5 * X["a"] + rng.normal(scale=0.05, size=500))
+    cfg = ModelConfig(type=model_type, target_transform="log1p", early_stopping_rounds=20)
+    model = build_model(cfg, "regression").fit(X[:400], y[:400], X[400:], y[400:])
+    pred = model.predict(X[400:])
+    assert pred.min() > 1e3  # original scale, not log
+    assert np.median(np.abs(np.log(pred) - np.log(y[400:]))) < 0.1
+    loaded = ModelAdapter.load(model.save(tmp_path / "m"))
+    np.testing.assert_allclose(loaded.predict(X[400:]), pred)
+    import json
+
+    assert json.loads((tmp_path / "m" / "adapter.json").read_text())["target_transform"] == "log1p"
+    with pytest.raises(SchemaError, match="> -1"):
+        build_model(cfg, "regression").fit(X, np.full(500, -2.0))
+
+
+def test_target_transform_validation():
+    from caketool.core import load_config
+
+    with pytest.raises(ConfigError, match="regression"):
+        build_model(ModelConfig(target_transform="log1p"), "binary")
+    with pytest.raises(ConfigError, match="regression"):
+        load_config({"name": "x", "task": "binary", "data": {"target": "y"}, "model": {"target_transform": "log1p"}})
+    with pytest.raises(ConfigError):
+        load_config({"name": "x", "task": "regression", "data": {"target": "y"}, "model": {"target_transform": "sqrt"}})
+
+
+def test_rmsle_metric():
+    from caketool.modeling import get_metric
+
+    m = get_metric("rmsle", "regression")
+    assert m(np.array([1.0, 2.0]), np.array([1.0, 2.0])) == 0 and not m.greater_is_better
+    assert np.isclose(m(np.array([np.e - 1]), np.array([0.0])), 1.0)
+    assert np.isnan(m(np.array([-2.0]), np.array([1.0])))
