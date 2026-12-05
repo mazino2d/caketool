@@ -9,8 +9,14 @@ from caketool.tracking import LocalTracker
 from tests.test_adapters import make_data
 
 
-@pytest.fixture
-def registry(tmp_path):
+@pytest.fixture(params=["local", "mlflow"])
+def registry(request, tmp_path):
+    """Every registry backend must pass the same contract."""
+    if request.param == "mlflow":
+        pytest.importorskip("mlflow")
+        from caketool.registry.mlflow import MLflowRegistry
+
+        return MLflowRegistry(tmp_path / "store", cache_dir=tmp_path / "cache")
     return LocalRegistry(tmp_path / "store")
 
 

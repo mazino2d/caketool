@@ -6,8 +6,14 @@ from caketool.core import TrackingError
 from caketool.tracking import LocalTracker, best_run, compare_runs, flatten, runs_to_frame
 
 
-@pytest.fixture
-def tracker(tmp_path):
+@pytest.fixture(params=["local", "mlflow"])
+def tracker(request, tmp_path):
+    """Every tracker backend must pass the same contract."""
+    if request.param == "mlflow":
+        pytest.importorskip("mlflow")
+        from caketool.tracking.mlflow import MLflowTracker
+
+        return MLflowTracker(tmp_path / "store")
     return LocalTracker(tmp_path / "store")
 
 
