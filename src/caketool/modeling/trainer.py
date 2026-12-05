@@ -7,7 +7,8 @@ Order of operations, all inside one tracked run:
 3. infer the feature schema from the training rows;
 4. tune hyperparameters on validation rows or CV folds (never on test), if enabled;
 5. cross-validate (``kfold``), fit the final model, evaluate train/valid/test;
-6. store model, schema, split, quality report and feature importance as artifacts.
+6. store model, schema, split, quality report, drift reference profile and feature
+   importance as artifacts.
 """
 
 import tempfile
@@ -26,6 +27,7 @@ from caketool.data.checks import QualityReport, check_split, run_checks
 from caketool.data.io import feature_columns, load_from_config
 from caketool.data.schema import DataSchema
 from caketool.data.splitters import Split, make_split
+from caketool.monitoring.reference import ReferenceProfile
 from caketool.tracking.base import Tracker
 from caketool.tracking.run import Run, start_run
 
@@ -206,6 +208,11 @@ class Trainer:
 
             with tempfile.TemporaryDirectory() as tmp:
                 run.log_artifact(model.save(Path(tmp) / "model"), "model")
+            # Drift reference: training features; scores from the most out-of-sample part.
+            score_part = next(part for part in (test, valid, train) if len(part[0]))
+            reference = ReferenceProfile.from_frame(train[0], scores=model.predict_score(score_part[0]))
+            run.log_dict(reference.model_dump(mode="json"), "reference.json")
+
             importance = model.feature_importance()
             if importance is not None:
                 run.log_frame(
