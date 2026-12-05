@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-python -c "import caketool, caketool.core, caketool.data, caketool.tracking, caketool.modeling, caketool.cli; print('import ok', caketool.__version__)"
+python -c "import caketool, caketool.core, caketool.data, caketool.tracking, caketool.modeling, caketool.registry, caketool.cli; print('import ok', caketool.__version__)"
 caketool version
 caketool env > /dev/null
 caketool validate-config smoke_config.yaml --set seed=7 > "$work/resolved.yaml"
