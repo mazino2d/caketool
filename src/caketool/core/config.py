@@ -92,6 +92,10 @@ class ModelConfig(_Section):
     models, ordinal otherwise); ``impute`` fills numeric NaN with the training median
     (``auto``: only when the estimator cannot take NaN); ``scale`` standardises numeric
     columns.
+
+    ``target_transform`` (regression only): ``log1p`` fits the model on ``log(1 + y)``
+    and maps predictions back with ``exp(p) - 1``, so predictions and metrics stay on
+    the original scale (use the ``rmsle`` metric to score on the log scale).
     """
 
     type: str = "sklearn"
@@ -101,6 +105,7 @@ class ModelConfig(_Section):
     categorical: Literal["auto", "ordinal", "onehot"] = "auto"
     impute: Literal["auto", "always", "never"] = "auto"
     scale: bool = False
+    target_transform: Literal["none", "log1p"] = "none"
 
 
 class TuningConfig(_Section):
@@ -181,6 +186,8 @@ class ExperimentConfig(_Section):
             object.__setattr__(self.split, "method", default)
         elif self.task == "regression" and self.split.method == "stratified":
             raise ValueError("split.method 'stratified' needs a classification task; use 'random' for regression")
+        if self.model.target_transform != "none" and self.task != "regression":
+            raise ValueError("model.target_transform applies to regression tasks only")
         return self
 
     def to_dict(self) -> dict[str, Any]:

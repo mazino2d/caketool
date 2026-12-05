@@ -61,6 +61,8 @@ class ModelAdapter(ABC):
         a validation set is given to `fit` and the backend supports it).
     categorical, impute, scale
         Preprocessing options, see `ModelConfig`.
+    target_transform : {"none", "log1p"}
+        Regression only: fit on ``log1p(y)``, predict ``expm1``.
     """
 
     name: str = "base"
@@ -75,6 +77,7 @@ class ModelAdapter(ABC):
         categorical: str = "auto",
         impute: str = "auto",
         scale: bool = False,
+        target_transform: str = "none",
         **_: Any,
     ) -> None:
         self.task = task
@@ -84,6 +87,11 @@ class ModelAdapter(ABC):
         self.categorical = categorical
         self.impute = impute
         self.scale = scale
+        if target_transform not in ("none", "log1p"):
+            raise ConfigError(f"Unknown target_transform {target_transform!r}")
+        if target_transform != "none" and task != "regression":
+            raise ConfigError("target_transform applies to regression tasks only")
+        self.target_transform = target_transform
         self.estimator_: Any = None
         self.preprocessor_: TabularPreprocessor | None = None
         self.label_encoder_: LabelEncoder | None = None
@@ -149,6 +157,9 @@ class ModelAdapter(ABC):
         Xt = self._estimator_input(self.preprocessor_.transform(X))
         Xv = self._estimator_input(self.preprocessor_.transform(X_valid)) if X_valid is not None else None
         yv = np.asarray(y_valid) if y_valid is not None else None
+        if self._log_target:
+            y = self._forward(y, "training")
+            yv = self._forward(yv, "validation") if yv is not None else None
         if self.is_classifier:
             self.label_encoder_ = LabelEncoder().fit(y)
             n_classes = len(self.label_encoder_.classes_)
@@ -164,6 +175,17 @@ class ModelAdapter(ABC):
                 yv = self.label_encoder_.transform(yv)
         self.estimator_ = self._fit_estimator(est, Xt, y, Xv, yv)
         return self
+
+    @property
+    def _log_target(self) -> bool:
+        return getattr(self, "target_transform", "none") == "log1p"  # models saved before 2.0.0b2
+
+    @staticmethod
+    def _forward(y: np.ndarray, part: str) -> np.ndarray:
+        y = np.asarray(y, dtype=float)
+        if (y <= -1).any():
+            raise SchemaError(f"target_transform log1p needs {part} targets > -1")
+        return np.log1p(y)
 
     def _check_fitted(self) -> None:
         if self.estimator_ is None or self.preprocessor_ is None:
@@ -182,7 +204,8 @@ class ModelAdapter(ABC):
         if self.is_classifier:
             assert self.label_encoder_ is not None
             return self.label_encoder_.inverse_transform(raw.astype(int).ravel())
-        return raw.ravel().astype(float)
+        out = raw.ravel().astype(float)
+        return np.expm1(out) if self._log_target else out
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
         """Class probabilities, shape ``(n, n_classes)``, columns in ``classes_`` order."""
@@ -236,6 +259,7 @@ class ModelAdapter(ABC):
             "features": self.feature_names_,
             "classes": None if self.classes_ is None else [str(c) for c in self.classes_],
             "best_iteration": self.best_iteration_,
+            "target_transform": getattr(self, "target_transform", "none"),
         }
         (path / META_FILE).write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
         return path
@@ -388,4 +412,5 @@ def build_model(config: ModelConfig, task: Task, seed: int = 42, params: dict[st
         categorical=config.categorical,
         impute=config.impute,
         scale=config.scale,
+        target_transform=config.target_transform,
     )

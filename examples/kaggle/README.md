@@ -8,7 +8,7 @@ experiment YAML) and `KAGGLE` (file names, id and submission columns) blocks dif
 |---|---|---|
 | `spaceship-titanic` | binary, small | full flow in about a minute |
 | `home-credit-default-risk` | binary, credit scoring | data checks, LightGBM early stopping, Optuna tuning |
-| `house-prices` | regression (log target) | k-fold CV, many categorical and missing columns |
+| `house-prices` | regression | log1p target transform, k-fold CV, many categorical and missing columns |
 | `forest-cover-type` | multiclass | multiclass metrics and predictions |
 
 Flow: install `caketool==<pre-release>` → `run_training_pipeline` (checks, split, train,
