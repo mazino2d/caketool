@@ -12,6 +12,7 @@ Classification labels can be any hashable values; ``classes_`` lists them sorted
 
 import inspect
 import json
+import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,10 @@ class ModelAdapter(ABC):
     def _estimator_allows_nan(self, est: Any) -> bool:
         return self.native_nan
 
+    def _estimator_input(self, Xt: np.ndarray) -> Any:
+        """The preprocessed matrix in the form the estimator gets at fit and predict."""
+        return Xt
+
     # -- public API ---------------------------------------------------------------------
 
     @property
@@ -141,8 +146,8 @@ class ModelAdapter(ABC):
         categorical = self.categorical if self.categorical != "auto" else ("ordinal" if allows_nan else "onehot")
         impute = {"always": True, "never": False}.get(self.impute, not allows_nan)
         self.preprocessor_ = TabularPreprocessor(categorical=categorical, impute=impute, scale=self.scale).fit(X)
-        Xt = self.preprocessor_.transform(X)
-        Xv = self.preprocessor_.transform(X_valid) if X_valid is not None else None
+        Xt = self._estimator_input(self.preprocessor_.transform(X))
+        Xv = self._estimator_input(self.preprocessor_.transform(X_valid)) if X_valid is not None else None
         yv = np.asarray(y_valid) if y_valid is not None else None
         if self.is_classifier:
             self.label_encoder_ = LabelEncoder().fit(y)
@@ -173,7 +178,7 @@ class ModelAdapter(ABC):
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         """Labels (classification, original values) or predictions (regression)."""
         self._check_fitted()
-        raw = np.asarray(self.estimator_.predict(self.transform(X)))
+        raw = np.asarray(self.estimator_.predict(self._estimator_input(self.transform(X))))
         if self.is_classifier:
             assert self.label_encoder_ is not None
             return self.label_encoder_.inverse_transform(raw.astype(int).ravel())
@@ -184,7 +189,7 @@ class ModelAdapter(ABC):
         self._check_fitted()
         if not self.is_classifier:
             raise ConfigError("predict_proba is only available for classification tasks")
-        return np.asarray(self.estimator_.predict_proba(self.transform(X)), dtype=float)
+        return np.asarray(self.estimator_.predict_proba(self._estimator_input(self.transform(X))), dtype=float)
 
     def predict_score(self, X: pd.DataFrame) -> np.ndarray:
         """One score per row: positive-class probability (binary), max probability
@@ -339,6 +344,20 @@ class LightGBMAdapter(ModelAdapter):
             return cls(**params)
         except TypeError as e:
             raise ConfigError(f"Invalid LightGBM params: {e}") from e
+
+    def _estimator_input(self, Xt: np.ndarray) -> pd.DataFrame:
+        # LightGBM < 4.7 records "Column_N" feature names even for arrays, so sklearn warns
+        # at predict. Named frames on both sides avoid that; names drop JSON characters,
+        # which LightGBM rejects.
+        assert self.preprocessor_ is not None
+        names, seen = [], set()
+        for i, n in enumerate(self.preprocessor_.feature_names_out_):
+            name = re.sub(r"[^0-9A-Za-z_]+", "_", str(n)) or f"f{i}"
+            if name in seen:
+                name = f"{name}_{i}"
+            seen.add(name)
+            names.append(name)
+        return pd.DataFrame(Xt, columns=names)
 
     def _fit_estimator(self, est, X, y, X_valid, y_valid):  # type: ignore[no-untyped-def]
         import lightgbm as lgb
