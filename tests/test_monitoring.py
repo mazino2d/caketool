@@ -254,3 +254,15 @@ class TestPerformance:
         )
         assert perf["n_predictions"].tolist() == [100, 100, 100] and perf["n_labeled"].tolist() == [100, 100, 0]
         assert perf["auc"].iloc[0] > 0.7
+
+
+def test_small_batches_do_not_raise_false_alarms():
+    """PSI on ~100 rows is inflated by sampling noise; the chi-square gate keeps it ok."""
+    detector = DriftDetector().fit(frame(seed=0, n=2000))
+    small = frame(seed=1, n=100)
+    gated = detector.detect(small)
+    assert gated.drifted == [] and gated.warned == []
+    ungated = DriftDetector(DriftThresholds(alpha=None)).fit(frame(seed=0, n=2000)).detect(small)
+    assert any(f.psi >= 0.1 for f in ungated.features)  # the noise the gate absorbs
+    shifted = detector.detect(frame(seed=1, n=100, shift=1.5))
+    assert "num" in shifted.drifted  # a real shift is still caught on a small batch

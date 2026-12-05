@@ -1,0 +1,27 @@
+# Breast cancer diagnosis (scikit-learn's bundled dataset), binary classification.
+name: breast-cancer
+task: binary
+seed: 42
+data:
+  path: data/train.csv
+  target: malignant
+  id_columns: [patient_id]
+split:
+  method: stratified
+  test_size: 0.2
+  valid_size: 0.1
+model:
+  type: sklearn
+  estimator: sklearn.ensemble.HistGradientBoostingClassifier
+  params:
+    max_iter: 200
+    learning_rate: 0.05
+evaluation:
+  primary_metric: auc
+tracking:
+  uri: .caketool
+registry:
+  uri: .caketool
+  gate:
+    min_value: 0.95          # never promote a model below this test AUC
+    must_beat_current: true  # and only if it beats the current @prod

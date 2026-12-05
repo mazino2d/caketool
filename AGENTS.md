@@ -48,9 +48,10 @@ and PR descriptions.
 6. **Familiar APIs.** Estimators follow scikit-learn conventions (`fit` / `transform` /
    `predict`, `fit` returns `self`, hyperparameters in `__init__`).
 7. **Public API.** Users import from the package namespaces (`caketool.core`,
-   `caketool.tracking`, …) and the names re-exported in `caketool/__init__.py`. Until
-   2.0.0 is released the API may change freely; after that, renaming or removing a
-   public name is a breaking change marked with `!`.
+   `caketool.tracking`, …) and the names re-exported in `caketool/__init__.py`. The API
+   is frozen since 2.0.0b1: until 2.0.0 only fixes and additive changes (new optional
+   fields, kwargs, metrics). After 2.0.0, renaming or removing a public name is a
+   breaking change marked with `!`.
 
 ## Commands
 
@@ -71,7 +72,7 @@ PATH="/tmp/smoke/bin:$PATH" bash examples/smoke.sh
 
 # Docs
 pip install -e ".[docs]"
-pdoc src/caketool                     # preview the API reference at http://localhost:8080
+pdoc caketool caketool.core caketool.serving   # preview at http://localhost:8080 (docs.yml lists every module)
 ```
 
 The docs site is MkDocs (blog in `docs/`) plus the pdoc API reference built into
@@ -83,21 +84,19 @@ The docs site is MkDocs (blog in `docs/`) plus the pdoc API reference built into
 ```text
 src/caketool/core/        Config schema (Pydantic), plugin registry, seed, env capture, errors, logging, deps
 src/caketool/data/        Data quality checks, dataset/split fingerprints, schema, splitters
-src/caketool/modeling/    Model adapters, trainer, evaluator, tuning hook
+src/caketool/modeling/    Model adapters, preprocessing, metrics, evaluator, tuning, Trainer
 src/caketool/tracking/    Run context, local SQLite/file tracker, MLflow/W&B adapters
-src/caketool/registry/    Model versions, aliases (candidate/staging/prod), promotion gates
-src/caketool/serving/     Model bundle, batch/online predictor, input schema validation
-src/caketool/monitoring/  Feature/prediction drift, delayed ground-truth evaluation
+src/caketool/registry/    Model versions, aliases, promotion gates; local and MLflow registries
+src/caketool/serving/     Model bundle, predictor (schema-checked), prediction log, FastAPI app
+src/caketool/monitoring/  Reference profiles, drift detection, delayed ground-truth performance
 src/caketool/pipelines/   End-to-end lifecycle functions
 src/caketool/cli/         Typer app behind the `caketool` command
 tests/test_<area>.py      pytest suite; pythonpath = src, so import caketool directly
-examples/                 smoke.sh (run by CI against the built wheel), example configs,
+examples/                 smoke.sh (run by CI against the built wheel), end_to_end/ (tested),
                           kaggle/<competition>/ dogfood notebooks
 docs/blog/posts/          "ML Modeling 101" blog posts; docs/index.md lists them
 ```
 
-Packages land one per PR during the 2.0 pre-releases; a package that does not exist yet
-is not imported anywhere.
 
 ## Code conventions
 

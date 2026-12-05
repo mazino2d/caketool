@@ -78,11 +78,23 @@ def ks_from_quantiles(quantiles: list[float], values: np.ndarray) -> float | Non
     return float(np.max(np.abs(cur - ref)))
 
 
-def chi2_pvalue(expected: np.ndarray, counts: np.ndarray) -> float | None:
-    """p-value of ``counts`` given reference shares ``expected``."""
+def chi2_pvalue(expected: np.ndarray, counts: np.ndarray, n_ref: int | None = None) -> float | None:
+    """p-value that ``counts`` come from the reference distribution.
+
+    With ``n_ref`` (reference row count) it is a two-sample chi-square test on the
+    reference and current bucket counts, which accounts for the reference being a sample
+    too; without, a goodness-of-fit test against the shares ``expected``.
+    """
+    counts = np.asarray(counts, dtype=float)
     total = counts.sum()
     if total == 0:
         return None
+    if n_ref:
+        ref = np.asarray(expected, dtype=float) * n_ref
+        keep = (ref + counts) > 0
+        if keep.sum() < 2:
+            return 1.0
+        return float(stats.chi2_contingency(np.vstack([ref[keep], counts[keep]]), correction=False).pvalue)
     f_exp = _normalize(expected) * total
     return float(stats.chisquare(counts, f_exp).pvalue)
 
@@ -92,11 +104,17 @@ class DriftThresholds(BaseModel):
 
     ``warn``/``drift`` default to 0.1/0.25 for PSI, 0.05/0.1 for JS and 0.1/0.2 for KS.
     KS does not apply to categorical features; they fall back to PSI.
+
+    ``alpha``: a feature is flagged only if a chi-square test also rejects "same
+    distribution" at this level. On small batches PSI and JS are inflated by sampling
+    noise alone (expected PSI ≈ (buckets - 1) · (1/n + 1/n_ref), about 0.1 for 100 rows),
+    so without this gate an unchanged feature can look drifted. ``None`` disables it.
     """
 
     metric: Literal["psi", "js", "ks"] = "psi"
     warn: float | None = None
     drift: float | None = None
+    alpha: float | None = Field(0.05, gt=0, lt=1)
 
     @model_validator(mode="after")
     def _defaults(self) -> "DriftThresholds":
@@ -231,12 +249,15 @@ def _compare(name: str, profile: NumericProfile | CategoricalProfile, values: An
         missing = float(values.isna().mean()) if len(values) else 0.0
     stats_ = {"psi": psi(expected, counts), "js": js_divergence(expected, counts), "ks": ks}
     status, metric = th.status(stats_)
+    p_value = chi2_pvalue(expected, counts, n_ref=profile.count)
+    if th.alpha is not None and status != "ok" and p_value is not None and p_value >= th.alpha:
+        status = "ok"  # within sampling noise
     return FeatureDrift(
         feature=name,
         kind=profile.kind,
         status=status,
         metric=metric,
-        chi2_pvalue=chi2_pvalue(expected, counts),
+        chi2_pvalue=p_value,
         missing_rate_ref=profile.missing_rate,
         missing_rate_cur=missing,
         n=int(counts.sum()),
