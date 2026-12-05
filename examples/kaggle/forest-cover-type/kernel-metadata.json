@@ -1,0 +1,15 @@
+{
+  "id": "khoidd/caketool-forest-cover",
+  "title": "caketool-forest-cover",
+  "code_file": "run.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "competition_sources": [
+    "forest-cover-type-prediction"
+  ],
+  "dataset_sources": [],
+  "kernel_sources": []
+}
