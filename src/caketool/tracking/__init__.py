@@ -3,14 +3,22 @@
 - `start_run`: context manager that records config, seed, environment and git state.
 - `Run`: log params/metrics/artifacts/objects/dataset fingerprints.
 - `Tracker`: backend interface; `LocalTracker` (SQLite + files under ``.caketool``) is
-  the default. MLflow and W&B backends plug in through the ``tracker`` plugin kind.
+  the default; ``tracking.backend: mlflow`` (`caketool.tracking.mlflow.MLflowTracker`,
+  extra ``caketool[mlflow]``) and ``wandb`` (`caketool.tracking.wandb.WandbTracker`,
+  extra ``caketool[wandb]``) are loaded on first use. Others plug in through the
+  ``tracker`` plugin kind.
 - `runs_to_frame`, `compare_runs`, `best_run`: query helpers.
 """
+
+from caketool.core.registry import plugins as _plugins  # noqa: E402
 
 from .base import MetricPoint, RunInfo, RunStatus, Tracker, flatten
 from .local import LocalTracker
 from .query import best_run, compare_runs, runs_to_frame
 from .run import Run, active_run, get_tracker, log_metrics, log_params, start_run
+
+_plugins.register_lazy("tracker", "mlflow", "caketool.tracking.mlflow:MLflowTracker")
+_plugins.register_lazy("tracker", "wandb", "caketool.tracking.wandb:WandbTracker")
 
 __all__ = [
     "LocalTracker",
