@@ -3,79 +3,122 @@
 An opinionated layer over the machine learning lifecycle: one config and one interface from
 experiment to production.
 
-- **Reproducible**: every run records its resolved config, seed, environment and data
-  fingerprint, and can be re-run from them.
-- **Low boilerplate**: params, metrics, artifacts and environment metadata are tracked
-  without extra code.
+- **Reproducible**: every run records its resolved config and hash, seed, environment,
+  git commit and data fingerprints; `caketool reproduce <run_id>` retrains it and checks
+  the metrics match exactly.
+- **Low boilerplate**: data checks, splits, params, metrics, artifacts, schema and drift
+  reference are tracked without extra code.
 - **Dev → prod with the same interface**: the model you train is the one you register,
-  serve in batch or online, and monitor for drift.
+  promote behind a gate, serve in batch or online, and monitor for drift.
 
-caketool does not replace MLflow, Optuna or FastAPI: it ties them together behind small,
-pluggable interfaces, and runs locally with no server.
+caketool does not replace scikit-learn, LightGBM, MLflow, Optuna or FastAPI: it ties them
+together behind small, pluggable interfaces, and runs locally with no server.
 
-> **Status:** 2.0 is a full rewrite and is in progress. 1.x stays on PyPI but is no longer
-> maintained. Pre-releases are published as `2.0.0aN` / `2.0.0bN`:
-> `pip install --pre caketool`.
+> **Status:** 2.0 is a full rewrite, now in beta (API frozen; fixes only until 2.0.0).
+> 1.x stays on PyPI but is no longer maintained. `pip install --pre caketool`.
 
-Supports Python 3.10–3.12.
+Supports Python 3.10–3.12, pandas 2 and 3.
 
 ## Installation
 
 ```bash
-pip install --pre caketool                 # core: config, data, tracking, registry, sklearn models
-pip install --pre "caketool[xgboost]"      # XGBoost adapter
-pip install --pre "caketool[lightgbm]"     # LightGBM adapter
+pip install --pre caketool                 # core: config, data, tracking, registry, serving, monitoring, sklearn models
+pip install --pre "caketool[lightgbm]"     # LightGBM adapter      ([xgboost] for XGBoost)
 pip install --pre "caketool[optuna]"       # hyperparameter tuning
-pip install --pre "caketool[mlflow]"       # MLflow tracker and registry
-pip install --pre "caketool[wandb]"        # Weights & Biases tracker
 pip install --pre "caketool[serve]"        # online serving (FastAPI)
+pip install --pre "caketool[mlflow]"       # MLflow tracker and model registry
+pip install --pre "caketool[wandb]"        # Weights & Biases tracker
+pip install --pre "caketool[parquet]"      # Parquet input/output
 pip install --pre "caketool[all]"
 ```
 
-## Quick start
+## Quick start (command line)
+
+```bash
+caketool init config.yaml --name churn --target churned --data data/churn.csv
+caketool train config.yaml --promote prod        # checks → split → fit → evaluate → track → register → promote
+caketool runs list -m test.auc
+caketool predict churn@prod -i data/new.csv -o out/pred.csv --id customer_id --log-dir .caketool/predictions
+caketool drift churn@prod --log-dir .caketool/predictions --fail-on drift
+caketool reproduce <run_id>                       # exit 1 if the metrics differ
+caketool serve churn@prod                         # POST /predict, GET /health, GET /metadata
+```
+
+Everything is stored under `.caketool/` (SQLite + files). Point `tracking.backend` and
+`registry.backend` at `mlflow` to use an MLflow server instead.
+
+## Quick start (Python)
 
 ```yaml
 # config.yaml
 name: churn
-task: binary
+task: binary                 # binary | multiclass | regression
 seed: 42
 data:
   path: data/churn.csv
   target: churned
   id_columns: [customer_id]
+split:
+  method: stratified         # random | stratified | time | group | kfold
+  test_size: 0.2
+  valid_size: 0.1
 model:
-  type: sklearn
-  estimator: sklearn.ensemble.HistGradientBoostingClassifier
-  params:
-    max_depth: 6
+  type: lightgbm             # sklearn | xgboost | lightgbm
+  early_stopping_rounds: 50
+  params: {n_estimators: 2000, learning_rate: 0.03}
+registry:
+  gate: {min_value: 0.75, must_beat_current: true}
 ```
 
 ```python
 import caketool
+from caketool.serving import PredictionLog
 
-cfg = caketool.load_config("config.yaml", overrides=["model.params.max_depth=4"])
-print(cfg.config_hash())
+result = caketool.run_training_pipeline("config.yaml", promote_to="prod")
+print(result.metrics["test.auc"], result.version.ref, result.promotion.promoted)
+
+predictor = caketool.Predictor.from_registry("churn@prod")     # schema-checked
+scores = predictor.predict_frame(new_df, id_columns=["customer_id"])
+
+log = PredictionLog(".caketool/predictions")
+predictor.predict_batch("data/new.csv", "out/pred.parquet", id_columns=["customer_id"], log=log)
+report = caketool.DriftDetector.from_bundle(predictor.bundle).detect_log(log.read("churn"))
+print(report.summary())
 ```
 
-```bash
-caketool validate-config config.yaml --set seed=7
-```
+A complete runnable script (train → promote → serve → drift → delayed labels →
+reproduce) is in [`examples/end_to_end`](examples/end_to_end).
 
-Training, tracking, registry, serving and monitoring land during the 2.0 pre-releases.
+## What each step does
+
+| Step | What caketool does for you |
+| --- | --- |
+| Data | Quality checks (missing, constant, duplicates, infinite, target leakage), dataset fingerprint, feature schema inferred from training rows |
+| Split | Seeded random / stratified / time (cutoff, no leakage) / group / k-fold; checks id and group overlap between parts |
+| Train | Preprocessing fitted on training rows only, early stopping on validation rows only, optional Optuna tuning (each trial a child run), optional `log1p` target transform |
+| Evaluate | Task metrics per split and per fold (AUC, gini, KS, logloss, F1, RMSE, RMSLE, …) |
+| Track | Config, seed, environment, git commit, params, metrics, artifacts; local, MLflow or W&B |
+| Register | Versions with lineage to the run, aliases (`candidate` / `staging` / `prod`), promotion gates |
+| Serve | `ModelBundle` + `Predictor`: schema errors raise, warnings are logged; batch files in chunks; FastAPI app |
+| Monitor | Drift (PSI, JS, KS, chi-square) against the reference profile stored with each version; performance once delayed labels arrive |
 
 ## Modules
 
 | Package | Purpose |
-|---|---|
+| --- | --- |
 | `caketool.core` | Config schema, plugin registry, seeding, environment capture, errors |
-| `caketool.data` | Data quality checks, dataset and split fingerprints, splitters |
-| `caketool.modeling` | Model adapters, trainer, evaluator, tuning hook |
-| `caketool.tracking` | Run context, local SQLite/file tracker, MLflow and W&B adapters |
-| `caketool.registry` | Model versions, aliases (candidate/staging/prod), promotion gates |
-| `caketool.serving` | Model bundle, batch and online predictor, input schema validation |
-| `caketool.monitoring` | Feature and prediction drift, delayed ground-truth evaluation |
-| `caketool.pipelines` | End-to-end lifecycle functions |
-| `caketool.cli` | `caketool` command line |
+| `caketool.data` | Data quality checks, fingerprints, schema, splitters, loading |
+| `caketool.modeling` | Model adapters, preprocessing, metrics, evaluator, tuning, `Trainer` |
+| `caketool.tracking` | `start_run`, local tracker, MLflow and W&B trackers, run queries |
+| `caketool.registry` | Model versions, aliases, promotion gates; local and MLflow registries |
+| `caketool.serving` | Model bundle, predictor, prediction log, FastAPI app |
+| `caketool.monitoring` | Reference profiles, drift detection, performance with delayed ground truth |
+| `caketool.pipelines` | Lifecycle functions for any scheduler: train, reproduce, evaluate, infer, monitor |
+| `caketool.cli` | The `caketool` command |
+
+Every extension point (model, tracker, registry, splitter, check, metric, tuner) is a
+plugin looked up by name; third-party packages add their own through the
+`caketool.plugins` entry-point group.
 
 ## Documentation
 

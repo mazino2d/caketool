@@ -5,7 +5,7 @@ frozen. Every `run.py` has the same generic runner; only its `CONFIG` (the caket
 experiment YAML) and `KAGGLE` (file names, id and submission columns) blocks differ.
 
 | Folder | Task | Exercises |
-|---|---|---|
+| --- | --- | --- |
 | `spaceship-titanic` | binary, small | full flow in about a minute |
 | `home-credit-default-risk` | binary, credit scoring | data checks, LightGBM early stopping, Optuna tuning |
 | `house-prices` | regression | log1p target transform, k-fold CV, many categorical and missing columns |

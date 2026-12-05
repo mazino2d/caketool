@@ -30,4 +30,5 @@ jobs:
       deploy: ${{ github.event_name != 'pull_request' }}
       python-version: "3.10"
       install: pip install -e ".[docs]"
-      pre-build: pdoc src/caketool -o docs/api/
+      # pdoc follows __all__, so subpackages and backend modules are listed explicitly.
+      pre-build: pdoc caketool caketool.core caketool.data caketool.modeling caketool.tracking caketool.tracking.mlflow caketool.tracking.wandb caketool.registry caketool.registry.mlflow caketool.serving caketool.monitoring caketool.pipelines caketool.cli -o docs/api/

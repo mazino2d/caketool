@@ -23,4 +23,12 @@ A series on the foundational ideas behind machine learning — how to think abou
 
 ---
 
+## caketool
+
+The posts' ideas are built into [caketool](https://github.com/mazino2d/caketool), an
+opinionated layer over the ML lifecycle: leakage-safe splits and preprocessing (posts 3–4),
+task-aware evaluation (7), Optuna tuning (8), and reproducible runs, promotion gates and
+drift monitoring for production (10). `pip install --pre caketool`, then
+`caketool init && caketool train config.yaml`.
+
 *The caketool API Reference is available at [API Reference](api/index.html).*
