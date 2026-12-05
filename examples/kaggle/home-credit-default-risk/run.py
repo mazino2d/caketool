@@ -7,7 +7,7 @@ competitions; the code below them is the same for every dogfood notebook.
 import subprocess
 import sys
 
-CAKETOOL_VERSION = "2.0.0a1"
+CAKETOOL_VERSION = "2.0.0b1"
 subprocess.run(
     [sys.executable, "-m", "pip", "install", "-q", "--pre", f"caketool[lightgbm,optuna]=={CAKETOOL_VERSION}"],
     check=True,
@@ -60,18 +60,20 @@ KAGGLE = {
     "test": "application_test.csv",
     "id_column": "SK_ID_CURR",
     "submission_column": "TARGET",
-    "output": "proba",  # "label" or "proba"
+    "output": "proba",  # "label" (prediction) or "proba" (score)
 }
 
 # --- generic runner (identical in every dogfood notebook) ------------------------------
 import pathlib  # noqa: E402
 
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import yaml  # noqa: E402
 
 import caketool  # noqa: E402
-from caketool.data import DataSchema  # noqa: E402
-from caketool.registry import get_registry, register_run  # noqa: E402
+from caketool.monitoring import DriftDetector  # noqa: E402
+from caketool.pipelines import reproduce_run, run_training_pipeline  # noqa: E402
+from caketool.serving import Predictor  # noqa: E402
 from caketool.tracking import get_tracker  # noqa: E402
 
 
@@ -89,30 +91,30 @@ print("caketool", caketool.__version__)
 cfg = caketool.load_config(yaml.safe_load(CONFIG))
 train = pd.read_csv(find_input(KAGGLE["train"]))
 test = pd.read_csv(find_input(KAGGLE["test"]))
+if KAGGLE.get("log_target"):
+    train[cfg.data.target] = np.log1p(train[cfg.data.target])
 
-result = caketool.Trainer(cfg).fit(train)
-print("Quality findings:\n" + result.quality.summary("warn"))
-print({k: round(v, 4) for k, v in sorted(result.metrics.items())})
+# train -> evaluate -> track -> register -> promote to @prod behind the gate
+result = run_training_pipeline(cfg, train, promote_to="prod")
+metrics = {**result.metrics, **result.train.cv_metrics}
+print({k: round(v, 4) for k, v in sorted(metrics.items()) if not k.startswith("train.")})
+print(f"Registered {result.version.ref}; promoted: {result.promotion.promoted} {result.promotion.reasons}")
 
-tracker, registry = get_tracker(cfg), get_registry(cfg)
-name = cfg.registry.model_name or cfg.name
-version = register_run(result.run_id, name, tracker, registry)
-promotion = registry.promote(name, version.version, "prod", cfg.registry.gate)
-print(f"Registered {version.ref}; promoted to prod: {promotion.promoted} {promotion.reasons}")
-
-ref = f"{name}@prod" if promotion.promoted else version.ref
-model = registry.load_model(ref)
-schema = DataSchema.model_validate_json((registry.version_path(name, version.version) / "schema.json").read_text())
-report = schema.check(test)
-print("Test schema check:", "ok" if report.ok else report.errors, f"({len(report.warnings)} warnings)")
-for w in report.warnings[:10]:
-    print("  ", w.column, w.message)
-X_test = schema.enforce(test)
-
-if KAGGLE["output"] == "proba":
-    pred = model.predict_score(X_test)
-else:
-    pred = model.predict(X_test)
-submission = pd.DataFrame({KAGGLE["id_column"]: test[KAGGLE["id_column"]], KAGGLE["submission_column"]: pred})
+# serve: schema-checked predictions from the registry
+ref = f"{result.version.name}@prod" if result.promotion.promoted else result.version.ref
+predictor = Predictor.from_registry(ref, cfg.registry.uri)
+pred = predictor.predict_frame(test, id_columns=[KAGGLE["id_column"]], output="all")
+values = pred["score"] if KAGGLE["output"] == "proba" else pred["prediction"]
+if KAGGLE.get("log_target"):
+    values = np.expm1(values)
+submission = pd.DataFrame({KAGGLE["id_column"]: pred[KAGGLE["id_column"]], KAGGLE["submission_column"]: values})
 submission.to_csv("/kaggle/working/submission.csv", index=False)
 print(submission.head())
+
+# monitor: drift of the competition test set against the training reference
+drift = DriftDetector.from_bundle(predictor.bundle).detect(test, scores=predictor.predict_score(test))
+print(drift.summary())
+
+# reproduce: retrain from the stored config, metrics must match exactly
+rep = reproduce_run(result.run_id, df=train, tracker=get_tracker(cfg))
+print("reproduced identically:", rep.identical, rep.differences or "", rep.warnings or "")
