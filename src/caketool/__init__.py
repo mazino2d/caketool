@@ -17,8 +17,10 @@ with one config and one interface from experiment to serving:
   files and a FastAPI service; prediction logs for monitoring.
 - **monitoring**: reference profiles saved with every model version, `DriftDetector`
   (PSI, JS, KS, chi-square) and performance over time with delayed ground truth.
-
-More lands during the 2.0 pre-releases: ``pipelines`` and the full ``caketool`` CLI.
+- **pipelines**: the lifecycle as plain functions (`run_training_pipeline`,
+  ``reproduce_run``, ``run_batch_inference``, ``run_monitoring``) for any scheduler.
+- **cli**: ``caketool init | train | runs | models | reproduce | register | promote |
+  eval | predict | serve | drift``.
 
 Quick start
 -----------
@@ -42,6 +44,7 @@ except ImportError:  # pragma: no cover - only without an installed build
 from .core import ExperimentConfig, load_config, seed_everything  # noqa: E402
 from .modeling import Trainer  # noqa: E402
 from .monitoring import DriftDetector  # noqa: E402
+from .pipelines import run_training_pipeline  # noqa: E402
 from .serving import ModelBundle, Predictor  # noqa: E402
 from .tracking import start_run  # noqa: E402
 
@@ -53,6 +56,7 @@ __all__ = [
     "Trainer",
     "__version__",
     "load_config",
+    "run_training_pipeline",
     "seed_everything",
     "start_run",
 ]

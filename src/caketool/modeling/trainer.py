@@ -146,7 +146,9 @@ class Trainer:
 
     # -- main entry point ---------------------------------------------------------------
 
-    def fit(self, df: pd.DataFrame | None = None, run_name: str | None = None) -> TrainResult:
+    def fit(
+        self, df: pd.DataFrame | None = None, run_name: str | None = None, tags: dict[str, str] | None = None
+    ) -> TrainResult:
         """Run the full training procedure; returns a `TrainResult`.
 
         Raises
@@ -157,7 +159,7 @@ class Trainer:
         cfg = self.config
         if df is None:
             df = load_from_config(cfg.data)
-        with start_run(cfg, tracker=self.tracker, name=run_name, tags={"kind": "train"}) as run:
+        with start_run(cfg, tracker=self.tracker, name=run_name, tags={"kind": "train", **(tags or {})}) as run:
             run.log_dataset(df, "full")
             quality = run_checks(df, cfg.data, cfg.task)
             split = make_split(df, cfg)
