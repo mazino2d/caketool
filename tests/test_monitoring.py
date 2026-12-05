@@ -93,6 +93,7 @@ class TestDrift:
         detector = DriftDetector().fit(frame(seed=0), scores=np.random.default_rng(0).random(2000))
         report = detector.detect(frame(seed=1), scores=np.random.default_rng(1).random(2000))
         assert report.status == "ok" and report.drifted == [] and report.warned == []
+        assert "prediction=ok" in report.summary().splitlines()[0]  # #39
         assert all(f.psi < 0.05 for f in report.features) and report.prediction.status == "ok"
 
     def test_detects_shifts(self):

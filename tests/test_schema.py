@@ -96,3 +96,13 @@ class TestCheck:
     def test_structural_only(self, train):
         new = train.assign(city=["q"] * 4)
         assert not DataSchema.infer(train).check(new, check_values=False).issues
+
+
+def test_report_summary_groups_by_kind():
+    from caketool.data.schema import SchemaIssue, SchemaReport
+
+    issues = [SchemaIssue(level="warn", column=f"c{i}", message="1 values outside", kind="range") for i in range(8)]
+    issues.append(SchemaIssue(level="warn", column="n", message="2 missing values", kind="nulls"))
+    text = SchemaReport(issues=issues).summary(max_per_kind=3)
+    assert "range: 8 column(s)" in text and "… 5 more" in text and "nulls: 1 column(s): n: 2 missing values" in text
+    assert SchemaReport().summary() == ""

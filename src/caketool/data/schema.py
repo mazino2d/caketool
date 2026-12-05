@@ -65,6 +65,7 @@ class SchemaIssue(BaseModel):
     level: Literal["error", "warn"]
     column: str | None
     message: str
+    kind: str | None = None  # missing_column, type, nulls, range, infinite, unseen
 
 
 class SchemaReport(BaseModel):
@@ -84,6 +85,19 @@ class SchemaReport(BaseModel):
     def ok(self) -> bool:
         """``True`` when there is no error (warnings allowed)."""
         return not self.errors
+
+    def summary(self, max_per_kind: int = 5) -> str:
+        """Warnings grouped by kind, at most ``max_per_kind`` columns listed per kind."""
+        groups: dict[str, list[SchemaIssue]] = {}
+        for issue in self.warnings:
+            groups.setdefault(issue.kind or "other", []).append(issue)
+        lines = []
+        for kind, issues in groups.items():
+            head = f"  {kind}: {len(issues)} column(s)"
+            shown = "; ".join(f"{i.column}: {i.message}" for i in issues[:max_per_kind])
+            more = f"; … {len(issues) - max_per_kind} more" if len(issues) > max_per_kind else ""
+            lines.append(f"{head}: {shown}{more}")
+        return "\n".join(lines)
 
     def raise_for_errors(self) -> None:
         """Raise `SchemaError` listing every error, if any."""
@@ -152,12 +166,14 @@ class DataSchema(BaseModel):
         issues: list[SchemaIssue] = []
         for col in self.columns:
             if col.name not in df.columns:
-                issues.append(SchemaIssue(level="error", column=col.name, message="missing column"))
+                issues.append(
+                    SchemaIssue(level="error", column=col.name, message="missing column", kind="missing_column")
+                )
                 continue
             s = df[col.name]
             problem = _type_problem(col, s)
             if problem:
-                issues.append(SchemaIssue(level="error", column=col.name, message=problem))
+                issues.append(SchemaIssue(level="error", column=col.name, message=problem, kind="type"))
                 continue
             if check_values:
                 issues.extend(_value_issues(col, s))
@@ -189,7 +205,12 @@ def _value_issues(col: ColumnSchema, s: pd.Series) -> list[SchemaIssue]:
     n_missing = int(s.isna().sum())
     if n_missing and not col.nullable:
         issues.append(
-            SchemaIssue(level="warn", column=col.name, message=f"{n_missing} missing values; training data had none")
+            SchemaIssue(
+                level="warn",
+                column=col.name,
+                message=f"{n_missing} missing values; training data had none",
+                kind="nulls",
+            )
         )
     if col.kind in ("integer", "numeric") and col.min is not None and col.max is not None:
         values = s.to_numpy(dtype=float, na_value=np.nan)
@@ -201,11 +222,14 @@ def _value_issues(col: ColumnSchema, s: pd.Series) -> list[SchemaIssue]:
                     level="warn",
                     column=col.name,
                     message=f"{n_out} values outside the training range [{col.min:g}, {col.max:g}]",
+                    kind="range",
                 )
             )
         n_inf = int(np.isinf(values).sum())
         if n_inf:
-            issues.append(SchemaIssue(level="warn", column=col.name, message=f"{n_inf} infinite values"))
+            issues.append(
+                SchemaIssue(level="warn", column=col.name, message=f"{n_inf} infinite values", kind="infinite")
+            )
     if col.kind == "categorical" and col.categories is not None:
         known = set(col.categories)
         seen = {_to_builtin(v) for v in s.dropna().unique()}
@@ -213,6 +237,8 @@ def _value_issues(col: ColumnSchema, s: pd.Series) -> list[SchemaIssue]:
         if unseen:
             shown = ", ".join(unseen[:5]) + (", …" if len(unseen) > 5 else "")
             issues.append(
-                SchemaIssue(level="warn", column=col.name, message=f"{len(unseen)} unseen categories: {shown}")
+                SchemaIssue(
+                    level="warn", column=col.name, message=f"{len(unseen)} unseen categories: {shown}", kind="unseen"
+                )
             )
     return issues

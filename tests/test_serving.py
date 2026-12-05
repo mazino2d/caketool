@@ -228,3 +228,22 @@ class TestOnline:
         df = records_to_frame([{"n": "abc", "t": "nope", "s": 1}], schema)
         assert df["n"].iloc[0] == "abc" and df["t"].iloc[0] == "nope"
         assert records_to_frame([{"x": 1}], None)["x"].iloc[0] == 1
+
+
+def test_schema_warnings_logged_once_and_grouped(registered, caplog):
+    """Regression for #37."""
+    import logging
+
+    registry, _, df = registered
+    p = Predictor.from_registry("churn@prod", registry)
+    odd = df.head(20).copy()
+    odd.loc[0, "c"] = "unseen"
+    odd.loc[1, "a"] = 99.0
+    with caplog.at_level(logging.WARNING, logger="caketool.serving.predictor"):
+        p.predict_frame(odd)
+        p.predict_score(odd)
+    warnings = [r for r in caplog.records if "schema warning" in r.getMessage()]
+    assert len(warnings) == 1
+    text = warnings[0].getMessage()
+    assert "range: 1 column(s)" in text and "unseen: 1 column(s)" in text
+    assert {i.kind for i in p.last_report.warnings} == {"range", "unseen"}
