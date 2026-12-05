@@ -86,12 +86,21 @@ class ModelConfig(_Section):
 
     For ``type: sklearn``, ``estimator`` is the import path of the estimator class, e.g.
     ``sklearn.ensemble.HistGradientBoostingClassifier``.
+
+    Preprocessing (fitted on training rows only): ``categorical`` encodes non-numeric
+    columns (``auto``: one-hot for estimators that cannot take NaN, such as linear
+    models, ordinal otherwise); ``impute`` fills numeric NaN with the training median
+    (``auto``: only when the estimator cannot take NaN); ``scale`` standardises numeric
+    columns.
     """
 
     type: str = "sklearn"
     estimator: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     early_stopping_rounds: int | None = Field(None, ge=1)
+    categorical: Literal["auto", "ordinal", "onehot"] = "auto"
+    impute: Literal["auto", "always", "never"] = "auto"
+    scale: bool = False
 
 
 class TuningConfig(_Section):
@@ -109,10 +118,12 @@ class TuningConfig(_Section):
 
 class EvaluationConfig(_Section):
     """Metrics to compute. ``None`` uses the task defaults; ``primary_metric`` drives
-    tuning, model comparison and promotion gates."""
+    tuning, model comparison and promotion gates; ``threshold`` turns binary scores into
+    labels for label metrics (accuracy, f1, …)."""
 
     metrics: list[str] | None = None
     primary_metric: str | None = None
+    threshold: float = Field(0.5, gt=0, lt=1)
 
 
 class TrackingConfig(_Section):

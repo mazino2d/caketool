@@ -9,9 +9,10 @@ with one config and one interface from experiment to serving:
   enforcement, reproducible splitters (random, stratified, time, group, k-fold).
 - **tracking**: `start_run` records config, seed, environment, git state, params,
   metrics and artifacts; local SQLite/file tracker by default.
+- **modeling**: scikit-learn/XGBoost/LightGBM adapters with built-in preprocessing,
+  task-aware metrics, Optuna tuning, and the end-to-end `Trainer`.
 
-More packages land during the 2.0 pre-releases: ``modeling`` (adapters, trainer,
-evaluator, tuning), ``registry`` (model versions and aliases), ``serving``
+More packages land during the 2.0 pre-releases: ``registry`` (model versions and aliases), ``serving``
 (batch and online prediction), ``monitoring`` (drift, delayed ground truth),
 ``pipelines`` and the ``caketool`` CLI.
 
@@ -19,7 +20,8 @@ Quick start
 -----------
 >>> import caketool
 >>> cfg = caketool.load_config("config.yaml", overrides=["seed=7"])
->>> cfg.config_hash()  # doctest: +SKIP
+>>> result = caketool.Trainer(cfg).fit()  # doctest: +SKIP
+>>> result.metrics["test.auc"]  # doctest: +SKIP
 """
 
 try:
@@ -33,6 +35,7 @@ except ImportError:  # pragma: no cover - only without an installed build
         __version__ = "unknown"
 
 from .core import ExperimentConfig, load_config, seed_everything  # noqa: E402
+from .modeling import Trainer  # noqa: E402
 from .tracking import start_run  # noqa: E402
 
-__all__ = ["ExperimentConfig", "__version__", "load_config", "seed_everything", "start_run"]
+__all__ = ["ExperimentConfig", "Trainer", "__version__", "load_config", "seed_everything", "start_run"]
