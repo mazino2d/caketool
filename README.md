@@ -135,12 +135,28 @@ features:
     - {table: bureau, funcs: [count]}
   derived:
     - {name: credit_income_ratio, expr: "credit / income"}
+  encoders:                            # fitted on the target inside the model, out of fold
+    - {type: target, columns: [occupation]}
+    - {type: woe, columns: [region], bins: 10}
 selection:
   steps:
     - {type: missing, max_rate: 0.95}
     - {type: constant}
     - {type: correlation, threshold: 0.95}
+    - {type: importance, null_runs: 5, percentile: 75, params: {n_estimators: 300}}
 ```
+
+Encoders live in the model: training rows are encoded out of fold, so the model never
+sees a row's own target, and the same encoders score new rows. The `importance` step
+(null importance) uses training rows only, so validation and test metrics stay honest.
+Each run writes `feature_report.json`: every candidate feature with its origin, kept or
+dropped (step and reason), missing rate, importance and, for WOE columns, IV.
+
+A registered model builds its features at prediction time the way training did:
+`Predictor`, `run_batch_inference` and `caketool predict` read the configured related
+tables (or the ones you pass: `tables={...}`, `--table name=path`), compute aggregates
+and derived columns, and log the built features for drift monitoring. The online
+service expects aggregates in the request and adds derived features itself.
 
 Aggregations run on an engine: `pandas` (default), `duckdb` (`[duckdb]` extra) or
 `bigquery` (`[bigquery]` extra). The SQL engines compile the same plan to SQL, with
@@ -172,7 +188,7 @@ passes related tables already in memory.
 | --- | --- |
 | Data | Sources (local or `gs://` CSV/Parquet), point-in-time aggregates of related tables and derived features, quality checks (missing, constant, duplicates, infinite, target leakage), dataset fingerprint, feature schema inferred from training rows |
 | Split | Seeded random / stratified / time (cutoff, no leakage) / group / k-fold; checks id and group overlap between parts |
-| Select | Missing, constant, correlated and unstable features dropped using training rows only |
+| Select | Missing, constant, correlated, unstable and null-importance features dropped using training rows only; target/WOE encoders fitted out of fold |
 | Train | Preprocessing fitted on training rows only, early stopping on validation rows only, optional Optuna tuning (each trial a child run), optional `log1p` target transform |
 | Evaluate | Task metrics per split and per fold (AUC, gini, KS, logloss, F1, RMSE, RMSLE, …) |
 | Track | Config, seed, environment, git commit, params, metrics, artifacts; local, MLflow or W&B |

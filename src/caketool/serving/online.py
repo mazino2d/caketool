@@ -132,5 +132,8 @@ def serve(
     """Run the app with uvicorn. ``model`` is a `Predictor` or a reference like ``churn@prod``."""
     import uvicorn
 
-    predictor = model if isinstance(model, Predictor) else Predictor.from_registry(model, registry)
+    # Online requests carry aggregate features already computed; derived ones are added here.
+    predictor = (
+        model if isinstance(model, Predictor) else Predictor.from_registry(model, registry, build_aggregates=False)
+    )
     uvicorn.run(create_app(predictor, log=log, **kwargs), host=host, port=port)

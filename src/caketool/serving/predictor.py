@@ -8,12 +8,15 @@ input checks and output format never drift apart:
   training range, unexpected nulls) are logged, or raise too with ``strict=True``;
 - binary labels use the training config's ``evaluation.threshold`` (default 0.5), the
   same rule the evaluator used for label metrics;
-- `predict_frame` returns id columns plus ``prediction``, ``score`` and ``proba_<class>``.
+- `predict_frame` returns id columns plus ``prediction``, ``score`` and ``proba_<class>``;
+- when the training config has ``features``, they are built from the input the same way
+  as in training (`build`): aggregates from the configured related tables (or the
+  ``tables`` given), derived columns, then the model's encoders.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -43,6 +46,12 @@ class Predictor:
         Treat schema warnings as errors.
     threshold : float, optional
         Binary decision threshold; default: the bundle's training threshold, else 0.5.
+    tables : mapping, optional
+        DataFrames or sources replacing the training config's related tables by name
+        when features are built (default: the configured sources, read once).
+    build_aggregates : bool
+        Build missing aggregate features from related tables (default). ``False``
+        (online serving) requires them in the input and only adds derived features.
 
     Examples
     --------
@@ -50,8 +59,21 @@ class Predictor:
     >>> predictor.predict_frame(df, id_columns=["customer_id"])  # doctest: +SKIP
     """
 
-    def __init__(self, bundle: ModelBundle, *, strict: bool = False, threshold: float | None = None) -> None:
+    def __init__(
+        self,
+        bundle: ModelBundle,
+        *,
+        strict: bool = False,
+        threshold: float | None = None,
+        tables: Mapping[str, Any] | None = None,
+        build_aggregates: bool = True,
+    ) -> None:
         self.bundle = bundle
+        self.tables = dict(tables or {})
+        self.build_aggregates = build_aggregates
+        self._config = bundle.config
+        self._plan: Any = None
+        self._table_cache: dict[str, Any] = {}
         self.strict = strict
         self.threshold = threshold if threshold is not None else (bundle.metadata.threshold or 0.5)
         if not 0 < self.threshold < 1:
@@ -90,6 +112,69 @@ class Predictor:
     def classes(self) -> np.ndarray | None:
         return self.bundle.model.classes_
 
+    # -- features -----------------------------------------------------------------------
+
+    @property
+    def feature_config(self) -> Any:
+        """The training config's ``features`` section, or ``None``."""
+        return None if self._config is None else self._config.features
+
+    def _resolved_tables(self, tables: Mapping[str, Any] | None) -> dict[str, Any]:
+        from caketool.data.sources import Source
+        from caketool.features.build import resolve_tables
+
+        features = self.feature_config
+        given = {**self.tables, **dict(tables or {})}
+        resolved = resolve_tables(features, self._config.connections, given)
+        if features.engine != "pandas":
+            return resolved
+        out = {}
+        for name, value in resolved.items():
+            if isinstance(value, Source) and name not in given:
+                if name not in self._table_cache:
+                    self._table_cache[name] = value.read()  # configured sources: read once
+                value = self._table_cache[name]
+            out[name] = value
+        return out
+
+    def build(self, df: pd.DataFrame, tables: Mapping[str, Any] | None = None) -> pd.DataFrame:
+        """Add the training config's features to ``df`` (no-op without features).
+
+        Aggregate features already in ``df`` are kept (all of them, or none: a partial
+        set raises); missing derived features are computed.
+        """
+        features = self.feature_config
+        if features is None or not (features.aggregations or features.derived):
+            return df
+        from caketool.features.build import build_features
+        from caketool.features.expr import evaluate, to_feature
+        from caketool.features.plan import build_plan
+
+        if self._plan is None:
+            self._plan = build_plan(features)
+        plan = self._plan
+        aggregates = plan.aggregate_names
+        present = [a for a in aggregates if a in df.columns]
+        if aggregates and not present:
+            if not self.build_aggregates:
+                raise SchemaError(
+                    f"Input lacks the aggregate features ({', '.join(aggregates[:5])}"
+                    f"{', …' if len(aggregates) > 5 else ''}); compute them before calling the online service"
+                )
+            derived_present = [n for n, _ in plan.derived if n in df.columns]
+            base = df.drop(columns=derived_present) if derived_present else df
+            return build_features(base, features, self._config.connections, self._resolved_tables(tables)).frame
+        if len(present) < len(aggregates):
+            missing = [a for a in aggregates if a not in df.columns]
+            raise SchemaError(f"Input has some aggregate features but not all; missing: {missing[:10]}")
+        missing_derived = [(n, e) for n, e in plan.derived if n not in df.columns]
+        if not missing_derived:
+            return df
+        frame = df.copy()
+        for name, expr in missing_derived:
+            frame[name] = to_feature(evaluate(expr, frame))
+        return frame
+
     # -- validation ---------------------------------------------------------------------
 
     def validate(self, df: pd.DataFrame) -> SchemaReport:
@@ -107,7 +192,10 @@ class Predictor:
         )
 
     def prepare(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Validate ``df`` and return the feature columns in training order."""
+        """Build features if configured, validate, and return the feature columns in training order."""
+        if not isinstance(df, pd.DataFrame):
+            raise SchemaError(f"Expected a pandas DataFrame, got {type(df).__name__}")
+        df = self.build(df)
         report = self.validate(df)
         self.last_report = report
         report.raise_for_errors()
@@ -211,6 +299,7 @@ class Predictor:
         output: Output = "all",
         chunk_size: int = 100_000,
         log: PredictionLog | None = None,
+        tables: Mapping[str, Any] | None = None,
     ) -> pd.DataFrame | Path:
         """Score a DataFrame or a CSV/Parquet file in chunks.
 
@@ -225,7 +314,9 @@ class Predictor:
         chunk_size : int
             Rows per chunk; every chunk is validated on its own.
         log : PredictionLog, optional
-            Record inputs and predictions for monitoring.
+            Record inputs (with built features) and predictions for monitoring.
+        tables : mapping, optional
+            Related tables for feature building (see `Predictor`).
         """
         if chunk_size < 1:
             raise ConfigError("chunk_size must be >= 1")
@@ -234,6 +325,8 @@ class Predictor:
         for chunk in self._chunks(source, chunk_size):
             if len(chunk) == 0 and n:
                 continue
+            if len(chunk):
+                chunk = self.build(chunk, tables)
             pred = self.predict_frame(chunk, id_columns=id_columns, output=output)
             if log is not None and len(chunk):
                 log.write(self.bundle, chunk, pred)

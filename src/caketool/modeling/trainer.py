@@ -63,6 +63,48 @@ class TrainResult:
     selection: SelectionResult | None = None
 
 
+def feature_report(
+    candidates: list[str],
+    train_rows: np.ndarray,
+    df: pd.DataFrame,
+    build: FeatureBuild | None,
+    selection: SelectionResult | None,
+    importance: pd.Series | None,
+    model: ModelAdapter,
+) -> dict[str, Any]:
+    """One record per candidate feature: origin, kept or dropped (step and reason),
+    training missing rate, final-model importance and, for WOE-encoded columns, IV."""
+    origins = {}
+    if build is not None:
+        origins = {f["name"]: f for f in build.plan.describe()}
+    iv = getattr(getattr(model, "encoders_", None), "iv_", {}) or {}
+    dropped = selection.dropped if selection is not None else {}
+    train = df.iloc[train_rows]
+    rows = []
+    for name in candidates:
+        origin = origins.get(name, {"kind": "input"})
+        rows.append(
+            {
+                "name": name,
+                "origin": origin.get("kind", "input"),
+                "table": origin.get("table"),
+                "func": origin.get("func"),
+                "window": origin.get("window"),
+                "kept": name not in dropped,
+                "step": dropped.get(name, {}).get("step"),
+                "reason": dropped.get(name, {}).get("reason"),
+                "missing_rate": float(train[name].isna().mean()) if len(train) else None,
+                "importance": None if importance is None or name not in importance.index else float(importance[name]),
+                "iv": iv.get(name),
+            }
+        )
+    return {
+        "candidates": len(candidates),
+        "kept": sum(r["kept"] for r in rows),
+        "features": rows,
+    }
+
+
 class Trainer:
     """Train a model as described by an `ExperimentConfig`.
 
@@ -95,7 +137,20 @@ class Trainer:
         train: tuple[pd.DataFrame, pd.Series],
         valid: tuple[pd.DataFrame, pd.Series] | None,
     ) -> ModelAdapter:
-        model = build_model(self.config.model, self.config.task, seed=self.config.seed, params=params)
+        # encoders on the columns present: the importance step fits on candidates only
+        specs = self.config.features.encoders if self.config.features is not None else []
+        encoders = []
+        for spec in specs:
+            columns = [c for c in spec.columns if c in train[0].columns]
+            if columns:
+                encoders.append(spec if columns == spec.columns else spec.model_copy(update={"columns": columns}))
+        model = build_model(
+            self.config.model,
+            self.config.task,
+            seed=self.config.seed,
+            params=params,
+            encoders=encoders or None,
+        )
         if valid is not None and len(valid[0]):
             return model.fit(train[0], train[1], valid[0], valid[1])
         return model.fit(train[0], train[1])
@@ -211,6 +266,7 @@ class Trainer:
             features = feature_columns(df, cfg.data)
             if build is not None and cfg.data.features is not None:
                 features += [f for f in build.features if f not in features]
+            candidates = list(features)
             selection = None
             if cfg.selection is not None and cfg.selection.steps:
                 rows = df.iloc[split.train]
@@ -219,9 +275,14 @@ class Trainer:
                     time=rows[cfg.data.time_column] if cfg.data.time_column else None,
                     task=cfg.task,
                     seed=cfg.seed,
-                    fit_model=lambda X, y: self._fit(dict(cfg.model.params), (X, y), None),
+                    fit_model=lambda X, y, **o: self._fit({**cfg.model.params, **o}, (X, y), None),
                 )
-                selection = select_features(rows[features], cfg.selection, context)
+                # encoder inputs are the encoders' to handle: selection never drops them
+                encoders = cfg.features.encoders if cfg.features is not None else []
+                encoded = [c for e in encoders for c in e.columns if c in features]
+                protect = [c for c in dict.fromkeys(encoded) if c not in cfg.selection.keep]
+                sel_cfg = cfg.selection.model_copy(update={"keep": [*cfg.selection.keep, *protect]})
+                selection = select_features(rows[features], sel_cfg, context)
                 features = selection.kept
                 run.log_params({"selection": {"kept": len(selection.kept), "dropped": len(selection.dropped)}})
                 run.log_dict(selection.to_dict(), "selection.json")
@@ -266,6 +327,9 @@ class Trainer:
                 run.log_frame(
                     importance.rename_axis("feature").reset_index(name="importance"), "feature_importance.csv"
                 )
+            if build is not None or selection is not None or cfg.features is not None:
+                report = feature_report(candidates, split.train, df, build, selection, importance, model)
+                run.log_dict(report, "feature_report.json")
 
             return TrainResult(
                 run_id=run.run_id,

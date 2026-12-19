@@ -6,7 +6,8 @@ features the previous steps kept. Statistics use at most ``max_rows`` training r
 (a seeded sample that keeps row order), never validation or test rows.
 
 Built-in steps that do not use the target: ``missing``, ``constant``, ``correlation``,
-``stability``.
+``stability``. ``importance`` uses the target (null importance), still on training rows
+only, so validation and test metrics stay honest.
 """
 
 from collections.abc import Callable
@@ -133,6 +134,53 @@ def select_stability(X: pd.DataFrame, ctx: SelectionContext, max_psi: float = 0.
         if value > max_psi:
             out[c] = f"psi {value:.3f} > {max_psi} between older and newer training rows"
     return out
+
+
+@selector("importance")
+def select_importance(
+    X: pd.DataFrame,
+    ctx: SelectionContext,
+    null_runs: int = 5,
+    percentile: float = 75.0,
+    keep_top: int | None = None,
+    params: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Null importance: fit the model on the real target and on ``null_runs`` shuffled
+    targets; drop a feature whose real importance is not above the ``percentile`` of
+    its null importances (with ``null_runs: 0``, drop zero-importance features). Then
+    keep at most ``keep_top`` features by real importance. Uses training rows only."""
+    if ctx.fit_model is None or ctx.y is None:
+        raise ConfigError("The importance step needs the training target and a model")
+    if not 0 <= percentile <= 100:
+        raise ConfigError("importance percentile must be between 0 and 100")
+    overrides = dict(params or {})
+
+    def importances(y: pd.Series) -> pd.Series:
+        values = ctx.fit_model(X, y, **overrides).feature_importance()  # type: ignore[misc]
+        if values is None:
+            raise ConfigError(
+                "The importance step needs a model with feature importances or coefficients "
+                "(for example lightgbm, xgboost or a random forest)"
+            )
+        return values.reindex(X.columns).fillna(0.0)
+
+    real = importances(ctx.y)
+    drops: dict[str, str] = {}
+    if null_runs > 0:
+        rng = np.random.default_rng(ctx.seed)
+        nulls = [importances(pd.Series(rng.permutation(ctx.y.to_numpy()), index=ctx.y.index)) for _ in range(null_runs)]
+        cutoff = pd.concat(nulls, axis=1).quantile(percentile / 100, axis=1)
+        for c in X.columns:
+            if real[c] <= cutoff[c]:
+                drops[c] = f"importance {real[c]:.4g} <= null p{percentile:g} {cutoff[c]:.4g}"
+    else:
+        drops = {c: "zero importance" for c in X.columns if real[c] <= 0}
+    if keep_top is not None:
+        remaining = real.drop(index=list(drops)).sort_values(ascending=False, kind="stable")
+        for rank, c in enumerate(remaining.index):
+            if rank >= keep_top:
+                drops[c] = f"not in the top {keep_top} by importance"
+    return drops
 
 
 def select_features(

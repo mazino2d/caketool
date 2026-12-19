@@ -63,6 +63,9 @@ class ModelAdapter(ABC):
         Preprocessing options, see `ModelConfig`.
     target_transform : {"none", "log1p"}
         Regression only: fit on ``log1p(y)``, predict ``expm1``.
+    encoders : list of EncoderConfig or dict, optional
+        Target/WOE encoders fitted on the training target (out of fold) before
+        preprocessing; see `caketool.features.encoders`.
     """
 
     name: str = "base"
@@ -78,6 +81,7 @@ class ModelAdapter(ABC):
         impute: str = "auto",
         scale: bool = False,
         target_transform: str = "none",
+        encoders: list[Any] | None = None,
         **_: Any,
     ) -> None:
         self.task = task
@@ -92,6 +96,11 @@ class ModelAdapter(ABC):
         if target_transform != "none" and task != "regression":
             raise ConfigError("target_transform applies to regression tasks only")
         self.target_transform = target_transform
+        from caketool.core.config import EncoderConfig
+
+        self.encoder_specs = [EncoderConfig.model_validate(e) for e in (encoders or [])]
+        self.encoders_: Any = None
+        self.input_features_: list[str] | None = None
         self.estimator_: Any = None
         self.preprocessor_: TabularPreprocessor | None = None
         self.label_encoder_: LabelEncoder | None = None
@@ -129,9 +138,15 @@ class ModelAdapter(ABC):
 
     @property
     def feature_names_(self) -> list[str]:
+        """Input feature columns, in training order."""
         self._check_fitted()
         assert self.preprocessor_ is not None
-        return list(self.preprocessor_.feature_names_in_)
+        inputs = getattr(self, "input_features_", None)  # None for models saved before 2.1
+        return list(inputs) if inputs else list(self.preprocessor_.feature_names_in_)
+
+    def _encode(self, X: pd.DataFrame) -> pd.DataFrame:
+        encoders = getattr(self, "encoders_", None)
+        return X if encoders is None else encoders.transform(X)
 
     def get_params(self) -> dict[str, Any]:
         """Hyperparameters as given (not including estimator defaults)."""
@@ -149,6 +164,20 @@ class ModelAdapter(ABC):
         if len(X) == 0:
             raise SchemaError("Cannot fit on zero rows")
         y = np.asarray(y)
+        self.input_features_ = [str(c) for c in X.columns]
+        yv = np.asarray(y_valid) if y_valid is not None else None
+        if self.encoder_specs:
+            from caketool.features.encoders import FeatureEncoders
+
+            if self.is_classifier:
+                y_codes = LabelEncoder().fit_transform(y)
+            else:
+                y_codes = np.log1p(np.asarray(y, dtype=float)) if self._log_target else np.asarray(y, dtype=float)
+            self.encoders_ = FeatureEncoders(self.encoder_specs, self.task, seed=self.seed)
+            X = self.encoders_.fit_transform(X, y_codes)
+            X_valid = self.encoders_.transform(X_valid) if X_valid is not None else None
+        else:
+            self.encoders_ = None
         est = self._build()
         allows_nan = self._estimator_allows_nan(est)
         categorical = self.categorical if self.categorical != "auto" else ("ordinal" if allows_nan else "onehot")
@@ -156,7 +185,6 @@ class ModelAdapter(ABC):
         self.preprocessor_ = TabularPreprocessor(categorical=categorical, impute=impute, scale=self.scale).fit(X)
         Xt = self._estimator_input(self.preprocessor_.transform(X))
         Xv = self._estimator_input(self.preprocessor_.transform(X_valid)) if X_valid is not None else None
-        yv = np.asarray(y_valid) if y_valid is not None else None
         if self._log_target:
             y = self._forward(y, "training")
             yv = self._forward(yv, "validation") if yv is not None else None
@@ -195,7 +223,7 @@ class ModelAdapter(ABC):
         """Preprocessed feature matrix as the estimator sees it."""
         self._check_fitted()
         assert self.preprocessor_ is not None
-        return self.preprocessor_.transform(X)
+        return self.preprocessor_.transform(self._encode(X))
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         """Labels (classification, original values) or predictions (regression)."""
@@ -241,6 +269,9 @@ class ModelAdapter(ABC):
         for col in self.preprocessor_.onehot_cols_:
             prefix = f"{col}_"
             groups.update({n: str(col) for n in out_names if n.startswith(prefix)})
+        encoded = getattr(getattr(self, "encoders_", None), "output_columns_", {})
+        groups = {n: encoded.get(g, g) for n, g in groups.items()}
+        groups.update({n: src for n, src in encoded.items() if n not in groups})
         return series.groupby(lambda n: groups.get(n, n)).sum().sort_values(ascending=False)
 
     # -- persistence --------------------------------------------------------------------
@@ -400,7 +431,13 @@ class LightGBMAdapter(ModelAdapter):
         return est
 
 
-def build_model(config: ModelConfig, task: Task, seed: int = 42, params: dict[str, Any] | None = None) -> ModelAdapter:
+def build_model(
+    config: ModelConfig,
+    task: Task,
+    seed: int = 42,
+    params: dict[str, Any] | None = None,
+    encoders: list[Any] | None = None,
+) -> ModelAdapter:
     """Build the adapter named by ``config.type``; ``params`` override ``config.params``."""
     cls = get_plugin("model", config.type)
     return cls(
@@ -413,4 +450,5 @@ def build_model(config: ModelConfig, task: Task, seed: int = 42, params: dict[st
         impute=config.impute,
         scale=config.scale,
         target_transform=config.target_transform,
+        encoders=encoders,
     )

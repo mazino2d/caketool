@@ -136,11 +136,25 @@ def predict(
     output_type: Annotated[str, typer.Option("--output-type", help="label, score, proba or all.")] = "all",
     chunk_size: Annotated[int, typer.Option(help="Rows per chunk.")] = 100_000,
     log_dir: Annotated[Path | None, typer.Option(help="Prediction log directory, for monitoring.")] = None,
+    table: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--table", help="Related table for features, name=path (default: the training sources); repeatable."
+        ),
+    ] = None,
     uri: UriOption = ".caketool",
 ) -> None:
-    """Batch-score a file with a registered model."""
+    """Batch-score a file with a registered model (building its features, if any)."""
+    from caketool.core.errors import ConfigError
+    from caketool.data.sources import FileSource
     from caketool.pipelines import run_batch_inference
 
+    tables = {}
+    for item in table or []:
+        name, sep, path = item.partition("=")
+        if not sep or not name or not path:
+            raise ConfigError(f"--table {item!r} must look like name=path")
+        tables[name] = FileSource(path)
     out = run_batch_inference(
         model,
         input,
@@ -150,6 +164,7 @@ def predict(
         output=output_type,
         chunk_size=chunk_size,
         log=log_dir,
+        tables=tables or None,
     )
     typer.echo(f"wrote {out}")
 
