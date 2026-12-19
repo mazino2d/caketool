@@ -107,6 +107,7 @@ class DuckDBEngine:
 
         compiled, time = self.compile(main, plan)
         con = duckdb.connect()
+        con.execute("SET TimeZone = 'UTC'")  # zoned times compare in UTC, as in BigQuery and pandas
         try:
             for name in _tables_used(plan):
                 if name not in tables:

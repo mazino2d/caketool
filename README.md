@@ -212,6 +212,25 @@ or bucket; the `dbt` catalog reads groups from `meta.caketool` of dbt models in 
 `manifest.json`, and resolves `{type: dbt, table: <model>}` sources to the model's
 BigQuery table for the target the manifest was compiled for.
 
+#### From training to dbt
+
+Build features in the experiment from raw tables; once a group is published, export it as
+a dbt model that a scheduler builds every day from the same sources:
+
+```bash
+caketool features export hn.activity --catalog gs://my-bucket/features --out models/features --lookback 90d
+caketool features verify hn.activity --catalog target/manifest.json --sample 1000   # dbt catalog
+```
+
+The model `hn_activity_v1` holds one row per entity and `snapshot_date`: the features as
+of 00:00 UTC of that day, for entities with rows in the group's timed tables in the
+`lookback` before it. It is incremental (`insert_overwrite` by `snapshot_date`, vars
+`snapshot_from` / `snapshot_to`, default the run's date), and its YAML carries the group
+in `meta.caketool`, so the dbt catalog serves it. Train on the same rule with
+`as_of: {column: snapshot_date, granularity: day}`: `as_of` floors to the start of its
+day, so a row of day D sees events before 00:00 of D. `verify` recomputes a stable sample
+of one snapshot (default the latest) with caketool and fails on any mismatch.
+
 ## What each step does
 
 | Step | What caketool does for you |

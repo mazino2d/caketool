@@ -56,9 +56,14 @@ def _is_time(value: Any) -> bool:
 
 
 def _to_time(values: Any) -> Any:
+    """Datetimes without a zone; zoned times are converted to UTC first."""
     if isinstance(values, pd.Series):
-        return values if pd.api.types.is_datetime64_any_dtype(values) else pd.to_datetime(values)
-    return pd.Timestamp(values)
+        times = values if pd.api.types.is_datetime64_any_dtype(values) else pd.to_datetime(values.astype(object))
+        if getattr(times.dt, "tz", None) is not None:
+            times = times.dt.tz_convert("UTC").dt.tz_localize(None)
+        return times
+    stamp = pd.Timestamp(values)
+    return stamp.tz_convert("UTC").tz_localize(None) if stamp.tzinfo is not None else stamp
 
 
 def align_times(times: Any, as_of: Any) -> tuple[Any, Any]:
