@@ -26,8 +26,8 @@ and PR descriptions.
    - import it inside the function that needs it, never at module top level; guard that
      function with `@require_dependencies(...)`, or register the plugin lazily with
      `plugins.register_lazy(kind, name, "module:Name")`.
-2. **Protocol first, plugins everywhere.** Each extension point (model adapter, tracker,
-   registry, splitter, check, drift metric, tuner) is a `typing.Protocol` or ABC, and
+2. **Protocol first, plugins everywhere.** Each extension point (data source, model
+   adapter, tracker, registry, splitter, check, drift metric, tuner) is a `typing.Protocol` or ABC, and
    implementations are looked up by name in `caketool.core.registry.plugins`. Config
    fields such as `model.type` or `tracking.backend` are plugin names. Third-party
    plugins use the `caketool.plugins` entry-point group (`"<kind>.<name>"`).
@@ -52,6 +52,9 @@ and PR descriptions.
    is stable since 2.0.0 and follows semantic versioning: minor releases only add
    (new optional fields, kwargs, metrics, plugins); renaming or removing a public name is
    a breaking change marked with `!` and waits for the next major version.
+   A new config field must not change the hash of existing configs: list it in the
+   section's `_omit_when_default` so it is left out of the resolved config while unset,
+   and add the old hash to a test.
 
 ## Commands
 

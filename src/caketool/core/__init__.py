@@ -2,12 +2,14 @@
 errors, logging and optional-dependency helpers."""
 
 from .config import (
+    ConnectionConfig,
     DataConfig,
     EvaluationConfig,
     ExperimentConfig,
     ModelConfig,
     PromotionGate,
     RegistryConfig,
+    SourceConfig,
     SplitConfig,
     Task,
     TrackingConfig,
@@ -35,6 +37,7 @@ from .seed import seed_everything
 __all__ = [
     "CaketoolError",
     "ConfigError",
+    "ConnectionConfig",
     "DataConfig",
     "DataQualityError",
     "EvaluationConfig",
@@ -46,6 +49,7 @@ __all__ = [
     "RegistryConfig",
     "RegistryError",
     "SchemaError",
+    "SourceConfig",
     "SplitConfig",
     "Task",
     "TrackingConfig",
