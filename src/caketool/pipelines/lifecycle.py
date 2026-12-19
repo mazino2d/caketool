@@ -72,6 +72,7 @@ def run_training_pipeline(
     gate: PromotionGate | None = None,
     tracker: Tracker | None = None,
     registry: ModelRegistry | None = None,
+    tables: dict | None = None,
 ) -> TrainingPipelineResult:
     """Train, then register the run as a new version and promote it if asked.
 
@@ -88,6 +89,8 @@ def run_training_pipeline(
         Alias to move to the new version if it passes ``gate``
         (default ``config.registry.gate``). A rejected promotion is not an error:
         check ``result.promotion.promoted``.
+    tables : dict, optional
+        DataFrames or sources replacing configured ``features.tables`` by name.
     """
     if not isinstance(config, ExperimentConfig):
         config = load_config(config, overrides=overrides or [])
@@ -96,7 +99,7 @@ def run_training_pipeline(
     if promote_to and not register:
         raise ConfigError("promote_to needs register=True")
     tracker = tracker or get_tracker(config)
-    result = TrainingPipelineResult(train=Trainer(config, tracker=tracker).fit(df))
+    result = TrainingPipelineResult(train=Trainer(config, tracker=tracker).fit(df, tables=tables))
     if not register:
         return result
     registry = registry or get_registry(config)
@@ -155,12 +158,14 @@ def reproduce_run(
     data_path: str | Path | None = None,
     tracker: Tracker | None = None,
     uri: str | Path = ".caketool",
+    tables: dict | None = None,
 ) -> ReproduceResult:
     """Retrain from the config stored with ``run_id`` and compare metrics.
 
-    The data comes from ``df``, ``data_path`` or the config's ``data.path``; its
-    fingerprint is checked against the one the original run recorded. The new run is
-    tagged ``reproduces=<run_id>``.
+    The data comes from ``df``, ``data_path`` or the config's data source; its
+    fingerprint is checked against the one the original run recorded, and so is the
+    fingerprint of the built features (``tables`` replaces configured related tables).
+    The new run is tagged ``reproduces=<run_id>``.
     """
     tracker = tracker or _local_tracker(uri)
     info = tracker.get_run(run_id)
@@ -188,12 +193,20 @@ def reproduce_run(
     for w in warnings:
         logger.warning("reproduce %s: %s", run_id, w)
 
-    new = Trainer(config, tracker=tracker).fit(df, run_name=f"reproduce-{run_id[:8]}", tags={"reproduces": run_id})
+    new = Trainer(config, tracker=tracker).fit(
+        df, run_name=f"reproduce-{run_id[:8]}", tags={"reproduces": run_id}, tables=tables
+    )
+    new_info = tracker.get_run(new.run_id)
+    recorded_features = info.params.get("data.features.fingerprint")
+    if recorded_features is not None and new_info.params.get("data.features.fingerprint") != recorded_features:
+        message = "built features differ from the original run: a related table or the feature config changed"
+        logger.warning("reproduce %s: %s", run_id, message)
+        warnings.append(message)
     return ReproduceResult(
         original_run_id=run_id,
         new_run_id=new.run_id,
         original_metrics=_compared(info.metrics),
-        new_metrics=_compared(tracker.get_run(new.run_id).metrics),
+        new_metrics=_compared(new_info.metrics),
         data_fingerprint_match=match,
         warnings=warnings,
     )

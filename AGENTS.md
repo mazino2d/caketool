@@ -26,8 +26,9 @@ and PR descriptions.
    - import it inside the function that needs it, never at module top level; guard that
      function with `@require_dependencies(...)`, or register the plugin lazily with
      `plugins.register_lazy(kind, name, "module:Name")`.
-2. **Protocol first, plugins everywhere.** Each extension point (data source, model
-   adapter, tracker, registry, splitter, check, drift metric, tuner) is a `typing.Protocol` or ABC, and
+2. **Protocol first, plugins everywhere.** Each extension point (data source, feature
+   engine, selector, model adapter, tracker, registry, splitter, check, drift metric,
+   tuner) is a `typing.Protocol` or ABC, and
    implementations are looked up by name in `caketool.core.registry.plugins`. Config
    fields such as `model.type` or `tracking.backend` are plugin names. Third-party
    plugins use the `caketool.plugins` entry-point group (`"<kind>.<name>"`).
@@ -87,6 +88,7 @@ The docs site is MkDocs (blog in `docs/`) plus the pdoc API reference built into
 ```text
 src/caketool/core/        Config schema (Pydantic), plugin registry, seed, env capture, errors, logging, deps
 src/caketool/data/        Data quality checks, dataset/split fingerprints, schema, splitters
+src/caketool/features/    Feature plans, expression language, engines (pandas), feature selection
 src/caketool/modeling/    Model adapters, preprocessing, metrics, evaluator, tuning, Trainer
 src/caketool/tracking/    Run context, local SQLite/file tracker, MLflow/W&B adapters
 src/caketool/registry/    Model versions, aliases, promotion gates; local and MLflow registries

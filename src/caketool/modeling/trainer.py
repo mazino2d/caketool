@@ -2,9 +2,12 @@
 
 Order of operations, all inside one tracked run:
 
-1. fingerprint the dataset and run data quality checks (``data.fail_on``);
+1. fingerprint the dataset, build the configured features (``features``: aggregates of
+   related tables and derived columns, never from the target) and run data quality
+   checks (``data.fail_on``);
 2. split (``split.method``) and check the parts for id/group overlap and time order;
-3. infer the feature schema from the training rows;
+3. select features on training rows only (``selection``) and infer the feature schema
+   from the training rows;
 4. tune hyperparameters on validation rows or CV folds (never on test), if enabled;
 5. cross-validate (``kfold``), fit the final model, evaluate train/valid/test;
 6. store model, schema, split, quality report, drift reference profile and feature
@@ -27,6 +30,8 @@ from caketool.data.checks import QualityReport, check_split, run_checks
 from caketool.data.io import data_source, feature_columns
 from caketool.data.schema import DataSchema
 from caketool.data.splitters import Split, make_split
+from caketool.features.build import FeatureBuild, TableInput, build_features
+from caketool.features.selection import SelectionContext, SelectionResult, select_features
 from caketool.monitoring.reference import ReferenceProfile
 from caketool.tracking.base import Tracker
 from caketool.tracking.run import Run, start_run
@@ -54,6 +59,8 @@ class TrainResult:
     params: dict[str, Any]
     cv_metrics: dict[str, float] = field(default_factory=dict)
     tuning: TuningResult | None = None
+    feature_build: FeatureBuild | None = None
+    selection: SelectionResult | None = None
 
 
 class Trainer:
@@ -147,9 +154,16 @@ class Trainer:
     # -- main entry point ---------------------------------------------------------------
 
     def fit(
-        self, df: pd.DataFrame | None = None, run_name: str | None = None, tags: dict[str, str] | None = None
+        self,
+        df: pd.DataFrame | None = None,
+        run_name: str | None = None,
+        tags: dict[str, str] | None = None,
+        tables: dict[str, TableInput] | None = None,
     ) -> TrainResult:
         """Run the full training procedure; returns a `TrainResult`.
+
+        ``tables`` replaces configured ``features.tables`` sources by name with
+        DataFrames or `Source` objects.
 
         Raises
         ------
@@ -157,6 +171,8 @@ class Trainer:
             If quality or split checks fail at the ``data.fail_on`` level.
         """
         cfg = self.config
+        if tables and cfg.features is None:
+            raise ConfigError("tables were given but the config has no features section")
         source_info = None
         if df is None:
             source = data_source(cfg.data, cfg.connections)
@@ -167,6 +183,14 @@ class Trainer:
                 run.log_params({"data.source": source_info.model_dump(mode="json", exclude={"version"})})
                 run.log_dict(source_info.model_dump(mode="json"), "source.json")
             run.log_dataset(df, "full")
+            build = None
+            if cfg.features is not None:
+                build = build_features(df, cfg.features, cfg.connections, tables)
+                df = build.frame
+                run.log_params({"features": {"engine": build.engine, "count": len(build.features)}})
+                run.log_dict(build.to_dict(), "features.json")
+                if build.features:
+                    run.log_dataset(df[build.features], "features")
             quality = run_checks(df, cfg.data, cfg.task)
             split = make_split(df, cfg)
             parts = split.apply(df)
@@ -185,6 +209,22 @@ class Trainer:
                 run.log_artifact(Path(tmp) / "split.npz", "split.npz")
 
             features = feature_columns(df, cfg.data)
+            if build is not None and cfg.data.features is not None:
+                features += [f for f in build.features if f not in features]
+            selection = None
+            if cfg.selection is not None and cfg.selection.steps:
+                rows = df.iloc[split.train]
+                context = SelectionContext(
+                    y=rows[cfg.data.target],
+                    time=rows[cfg.data.time_column] if cfg.data.time_column else None,
+                    task=cfg.task,
+                    seed=cfg.seed,
+                    fit_model=lambda X, y: self._fit(dict(cfg.model.params), (X, y), None),
+                )
+                selection = select_features(rows[features], cfg.selection, context)
+                features = selection.kept
+                run.log_params({"selection": {"kept": len(selection.kept), "dropped": len(selection.dropped)}})
+                run.log_dict(selection.to_dict(), "selection.json")
             train = self._xy(df, split.train, features)
             valid = self._xy(df, split.valid, features)
             test = self._xy(df, split.test, features)
@@ -238,4 +278,6 @@ class Trainer:
                 params=params,
                 cv_metrics=cv_metrics,
                 tuning=tuning,
+                feature_build=build,
+                selection=selection,
             )

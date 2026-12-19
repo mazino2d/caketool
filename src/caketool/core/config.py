@@ -171,6 +171,148 @@ class ModelConfig(_Section):
     target_transform: Literal["none", "log1p"] = "none"
 
 
+class DerivedFeature(_Section):
+    """A column computed from an expression over other columns of the same table.
+
+    ``expr`` uses caketool's portable expression language (see
+    `caketool.features.parse_expr`): columns, numbers, strings, ``+ - * /``, comparisons,
+    ``and``/``or``/``not``, ``in [...]``, ``a if cond else b`` and a few functions such
+    as ``log1p``, ``coalesce`` and ``isnull``. Division by zero gives a missing value.
+    """
+
+    name: str = Field(min_length=1)
+    expr: str = Field(min_length=1)
+
+
+class TableConfig(_Section):
+    """A related table: where it is and how its rows join the table they describe.
+
+    ``key`` is the table's column that identifies the entity (for example the customer
+    id); ``on`` is the matching column of the table its aggregates go into (default: the
+    same name as ``key``). ``time_column`` is when each row happened, used to keep only
+    rows before the main row's ``as_of`` time. ``derived`` adds columns to this table
+    before it is aggregated.
+    """
+
+    source: SourceConfig
+    key: str
+    on: str | None = None
+    time_column: str | None = None
+    derived: list[DerivedFeature] = Field(default_factory=list)
+
+
+AggFunc = Literal["count", "mean", "sum", "min", "max", "std", "nunique"]
+
+
+class AggregationConfig(_Section):
+    """Aggregates of a related table's rows per entity.
+
+    One output column per ``column × func × window`` (``count`` without ``columns``
+    counts rows), named ``{prefix}_{column}_{func}[_w{window}]``; ``prefix`` defaults to
+    the table name. ``where`` keeps only matching rows (an expression). ``windows`` lists
+    look-back lengths in the time column's unit (a number, or a duration such as
+    ``"90d"`` for datetime columns); ``null`` means all history before ``as_of``.
+    ``into`` names another table to aggregate into (two-level aggregation, e.g.
+    ``bureau_balance`` into ``bureau``); by default aggregates go into the main table.
+    ``key``/``on`` override the table's join columns for this aggregation.
+    """
+
+    table: str
+    columns: list[str] = Field(default_factory=list)
+    funcs: list[AggFunc] = Field(min_length=1)
+    where: str | None = None
+    windows: list[int | float | str | None] = Field(default_factory=lambda: [None])
+    prefix: str | None = None
+    into: str | None = None
+    key: str | None = None
+    on: str | None = None
+
+    @model_validator(mode="after")
+    def _check_funcs(self) -> "AggregationConfig":
+        if not self.columns and set(self.funcs) != {"count"}:
+            raise ValueError("an aggregation without columns can only use the 'count' func")
+        if not self.windows:
+            raise ValueError("windows must not be empty (use [null] for all history)")
+        return self
+
+
+class AsOfConfig(_Section):
+    """The observation time of each main row: a ``column`` of the main table, or one
+    ``value`` for all rows (for example ``0`` when time columns count days relative to
+    the application). Related rows count only if their time is strictly before it
+    (``inclusive: true`` also keeps rows at exactly ``as_of``)."""
+
+    column: str | None = None
+    value: int | float | str | None = None
+    inclusive: bool = False
+
+    @model_validator(mode="after")
+    def _check_one(self) -> "AsOfConfig":
+        if (self.column is None) == (self.value is None):
+            raise ValueError("as_of needs exactly one of column or value")
+        return self
+
+
+class FeaturesConfig(_Section):
+    """Feature engineering: aggregates of related tables and derived columns.
+
+    Features are built before the split from data only (never the target), so they are
+    safe to compute on all rows; aggregations are point-in-time when ``as_of`` is set.
+    ``engine`` names the engine plugin that runs the aggregations (``pandas`` by default).
+    Main-table ``derived`` features are computed after the aggregations and may use them.
+    """
+
+    engine: str = "pandas"
+    as_of: AsOfConfig | None = None
+    tables: dict[str, TableConfig] = Field(default_factory=dict)
+    aggregations: list[AggregationConfig] = Field(default_factory=list)
+    derived: list[DerivedFeature] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_tables(self) -> "FeaturesConfig":
+        done: set[str] = set()
+        for i, agg in enumerate(self.aggregations):
+            if agg.table not in self.tables:
+                raise ValueError(f"aggregations[{i}]: table {agg.table!r} is not defined in features.tables")
+            if agg.into is not None:
+                if agg.into not in self.tables:
+                    raise ValueError(f"aggregations[{i}]: into {agg.into!r} is not defined in features.tables")
+                if agg.into == agg.table:
+                    raise ValueError(f"aggregations[{i}]: a table cannot be aggregated into itself")
+                if agg.into in done:
+                    raise ValueError(
+                        f"aggregations[{i}]: {agg.table!r} is aggregated into {agg.into!r} after {agg.into!r} "
+                        "was already aggregated; list nested aggregations first"
+                    )
+            elif any(w is not None for w in agg.windows) and self.as_of is None:
+                raise ValueError(f"aggregations[{i}]: windows need features.as_of")
+            done.add(agg.table)
+        return self
+
+
+class SelectionStep(BaseModel):
+    """One feature selection step: ``type`` names a selector plugin, the other keys are
+    its options (for example ``{type: missing, max_rate: 0.95}``)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+
+
+class SelectionConfig(_Section):
+    """Feature selection, run on training rows only, in order.
+
+    Built-in steps: ``missing`` (``max_rate``), ``constant`` (``max_share``),
+    ``correlation`` (``threshold``), ``stability`` (``max_psi``, needs a time column).
+    Statistics use at most ``max_rows`` training rows (seeded sample). ``keep`` lists
+    features no step may drop.
+    """
+
+    steps: list[SelectionStep] = Field(default_factory=list)
+    max_rows: int = Field(200_000, ge=100)
+    keep: list[str] = Field(default_factory=list)
+
+
 class TuningConfig(_Section):
     """Hyperparameter search. ``search_space`` maps a param to a spec such as
     ``{"type": "int", "low": 2, "high": 8}``; the backend defines the spec format."""
@@ -230,7 +372,7 @@ class ExperimentConfig(_Section):
     'stratified'
     """
 
-    _omit_when_default: ClassVar[frozenset[str]] = frozenset({"connections"})
+    _omit_when_default: ClassVar[frozenset[str]] = frozenset({"connections", "features", "selection"})
 
     name: str = Field(min_length=1)
     task: Task
@@ -244,12 +386,17 @@ class ExperimentConfig(_Section):
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)
     registry: RegistryConfig = Field(default_factory=RegistryConfig)
     connections: dict[str, ConnectionConfig] = Field(default_factory=dict)
+    features: FeaturesConfig | None = None
+    selection: SelectionConfig | None = None
 
     @model_validator(mode="after")
     def _check_task(self) -> "ExperimentConfig":
-        source = self.data.source
-        if source is not None and source.connection is not None and source.connection not in self.connections:
-            raise ValueError(f"data.source.connection {source.connection!r} is not defined in connections")
+        sources = {"data.source": self.data.source}
+        if self.features is not None:
+            sources.update({f"features.tables.{n}.source": t.source for n, t in self.features.tables.items()})
+        for where, source in sources.items():
+            if source is not None and source.connection is not None and source.connection not in self.connections:
+                raise ValueError(f"{where}.connection {source.connection!r} is not defined in connections")
         if self.split.method is None:
             default = "random" if self.task == "regression" else "stratified"
             object.__setattr__(self.split, "method", default)

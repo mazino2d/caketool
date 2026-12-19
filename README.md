@@ -106,12 +106,50 @@ data:
   target: churned
 ```
 
+## Feature engineering and selection
+
+`features` adds aggregates of related tables and derived columns to the main table
+before the split. Aggregations are point-in-time: with `as_of`, a related row counts
+only if it happened strictly before the main row's observation time, so future events
+cannot leak into training. Expressions (`where`, `expr`, table `derived`) use a small
+safe language (columns, `+ - * /`, comparisons, `and`/`or`/`not`, `in [...]`,
+`a if c else b`, `log1p`, `coalesce`, …) that every engine compiles the same way.
+`selection` then drops features using training rows only.
+
+```yaml
+features:
+  as_of: {value: 0}                    # or {column: application_date}
+  tables:
+    bureau:
+      source: {uri: data/bureau.parquet}
+      key: customer_id
+      time_column: days_credit         # relative days, so as_of is 0
+      derived:
+        - {name: is_active, expr: "status == 'Active'"}
+  aggregations:
+    - {table: bureau, columns: [amount, is_active], funcs: [mean, max, sum], windows: [null, 365]}
+    - {table: bureau, funcs: [count]}
+  derived:
+    - {name: credit_income_ratio, expr: "credit / income"}
+selection:
+  steps:
+    - {type: missing, max_rate: 0.95}
+    - {type: constant}
+    - {type: correlation, threshold: 0.95}
+```
+
+Each run records `features.json` (every feature with its table, function and window),
+the fingerprint of the built features, and `selection.json` (every dropped feature with
+the step and reason). In Python, `run_training_pipeline(cfg, df, tables={"bureau": df_b})`
+passes related tables already in memory.
+
 ## What each step does
 
 | Step | What caketool does for you |
 | --- | --- |
-| Data | Sources (local or `gs://` CSV/Parquet), quality checks (missing, constant, duplicates, infinite, target leakage), dataset fingerprint, feature schema inferred from training rows |
+| Data | Sources (local or `gs://` CSV/Parquet), point-in-time aggregates of related tables and derived features, quality checks (missing, constant, duplicates, infinite, target leakage), dataset fingerprint, feature schema inferred from training rows |
 | Split | Seeded random / stratified / time (cutoff, no leakage) / group / k-fold; checks id and group overlap between parts |
+| Select | Missing, constant, correlated and unstable features dropped using training rows only |
 | Train | Preprocessing fitted on training rows only, early stopping on validation rows only, optional Optuna tuning (each trial a child run), optional `log1p` target transform |
 | Evaluate | Task metrics per split and per fold (AUC, gini, KS, logloss, F1, RMSE, RMSLE, …) |
 | Track | Config, seed, environment, git commit, params, metrics, artifacts; local, MLflow or W&B |
@@ -125,6 +163,7 @@ data:
 | --- | --- |
 | `caketool.core` | Config schema, plugin registry, seeding, environment capture, errors |
 | `caketool.data` | Data sources, quality checks, fingerprints, schema, splitters, loading |
+| `caketool.features` | Feature plans, expression language, engines, feature selection |
 | `caketool.modeling` | Model adapters, preprocessing, metrics, evaluator, tuning, `Trainer` |
 | `caketool.tracking` | `start_run`, local tracker, MLflow and W&B trackers, run queries |
 | `caketool.registry` | Model versions, aliases, promotion gates; local and MLflow registries |
@@ -133,7 +172,7 @@ data:
 | `caketool.pipelines` | Lifecycle functions for any scheduler: train, reproduce, evaluate, infer, monitor |
 | `caketool.cli` | The `caketool` command |
 
-Every extension point (source, model, tracker, registry, splitter, check, metric, tuner) is a
+Every extension point (source, engine, selector, model, tracker, registry, splitter, check, metric, tuner) is a
 plugin looked up by name; third-party packages add their own through the
 `caketool.plugins` entry-point group.
 

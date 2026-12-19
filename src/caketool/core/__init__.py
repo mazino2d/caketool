@@ -2,15 +2,22 @@
 errors, logging and optional-dependency helpers."""
 
 from .config import (
+    AggregationConfig,
+    AsOfConfig,
     ConnectionConfig,
     DataConfig,
+    DerivedFeature,
     EvaluationConfig,
     ExperimentConfig,
+    FeaturesConfig,
     ModelConfig,
     PromotionGate,
     RegistryConfig,
+    SelectionConfig,
+    SelectionStep,
     SourceConfig,
     SplitConfig,
+    TableConfig,
     Task,
     TrackingConfig,
     TuningConfig,
@@ -35,6 +42,13 @@ from .registry import PluginRegistry, build_plugin, get_plugin, list_plugins, pl
 from .seed import seed_everything
 
 __all__ = [
+    "AggregationConfig",
+    "AsOfConfig",
+    "DerivedFeature",
+    "FeaturesConfig",
+    "SelectionConfig",
+    "SelectionStep",
+    "TableConfig",
     "CaketoolError",
     "ConfigError",
     "ConnectionConfig",
