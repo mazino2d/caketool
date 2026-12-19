@@ -14,22 +14,22 @@ experiment to production.
 caketool does not replace scikit-learn, LightGBM, MLflow, Optuna or FastAPI: it ties them
 together behind small, pluggable interfaces, and runs locally with no server.
 
-> **Status:** 2.0 is a full rewrite, now in beta (API frozen; fixes only until 2.0.0).
-> 1.x stays on PyPI but is no longer maintained. `pip install --pre caketool`.
+> **Status:** 2.0 is a full rewrite with a stable API. 1.x is no longer maintained;
+> pin `caketool<2` if you still depend on it.
 
 Supports Python 3.10–3.12, pandas 2 and 3.
 
 ## Installation
 
 ```bash
-pip install --pre caketool                 # core: config, data, tracking, registry, serving, monitoring, sklearn models
-pip install --pre "caketool[lightgbm]"     # LightGBM adapter      ([xgboost] for XGBoost)
-pip install --pre "caketool[optuna]"       # hyperparameter tuning
-pip install --pre "caketool[serve]"        # online serving (FastAPI)
-pip install --pre "caketool[mlflow]"       # MLflow tracker and model registry
-pip install --pre "caketool[wandb]"        # Weights & Biases tracker
-pip install --pre "caketool[parquet]"      # Parquet input/output
-pip install --pre "caketool[all]"
+pip install caketool                 # core: config, data, tracking, registry, serving, monitoring, sklearn models
+pip install "caketool[lightgbm]"     # LightGBM adapter      ([xgboost] for XGBoost)
+pip install "caketool[optuna]"       # hyperparameter tuning
+pip install "caketool[serve]"        # online serving (FastAPI)
+pip install "caketool[mlflow]"       # MLflow tracker and model registry
+pip install "caketool[wandb]"        # Weights & Biases tracker
+pip install "caketool[parquet]"      # Parquet input/output
+pip install "caketool[all]"
 ```
 
 ## Quick start (command line)
