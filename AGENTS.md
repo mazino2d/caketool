@@ -49,9 +49,9 @@ and PR descriptions.
    `predict`, `fit` returns `self`, hyperparameters in `__init__`).
 7. **Public API.** Users import from the package namespaces (`caketool.core`,
    `caketool.tracking`, …) and the names re-exported in `caketool/__init__.py`. The API
-   is frozen since 2.0.0b1: until 2.0.0 only fixes and additive changes (new optional
-   fields, kwargs, metrics). After 2.0.0, renaming or removing a public name is a
-   breaking change marked with `!`.
+   is stable since 2.0.0 and follows semantic versioning: minor releases only add
+   (new optional fields, kwargs, metrics, plugins); renaming or removing a public name is
+   a breaking change marked with `!` and waits for the next major version.
 
 ## Commands
 
