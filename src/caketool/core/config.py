@@ -41,7 +41,8 @@ class SourceConfig(_Section):
     """Where a dataset is read from. ``type`` names a source plugin.
 
     ``file`` (built in) reads ``uri``: a local path, or a URL such as ``gs://bucket/x.parquet``
-    (needs the ``[gcs]`` extra). ``format`` ``auto`` picks parquet for ``.parquet``/``.pq``
+    (needs the ``[gcs]`` extra). ``bigquery`` (``[bigquery]`` extra) reads a ``table``
+    (``project.dataset.table``) or the result of a ``query``. ``format`` ``auto`` picks parquet for ``.parquet``/``.pq``
     and for directories, else csv. ``connection`` names an entry of the top-level
     ``connections`` whose options are passed to the reader; ``options`` adds or overrides
     them for this source. An option value ``env:NAME`` is read from the environment
@@ -56,13 +57,23 @@ class SourceConfig(_Section):
     type: str = "file"
     uri: str | None = None
     format: Literal["auto", "csv", "parquet"] = "auto"
+    table: str | None = None
+    query: str | None = None
     connection: str | None = None
     options: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check_file(self) -> "SourceConfig":
-        if self.type == "file" and not self.uri:
-            raise ValueError("a file source needs a uri")
+        if self.type == "file":
+            if not self.uri:
+                raise ValueError("a file source needs a uri")
+            if self.table is not None or self.query is not None:
+                raise ValueError("a file source takes a uri, not a table or query")
+        if self.type == "bigquery":
+            if (self.table is None) == (self.query is None):
+                raise ValueError("a bigquery source needs exactly one of table or query")
+            if self.uri is not None:
+                raise ValueError("a bigquery source takes a table or query, not a uri")
         return self
 
 
@@ -258,11 +269,14 @@ class FeaturesConfig(_Section):
 
     Features are built before the split from data only (never the target), so they are
     safe to compute on all rows; aggregations are point-in-time when ``as_of`` is set.
-    ``engine`` names the engine plugin that runs the aggregations (``pandas`` by default).
+    ``engine`` names the engine plugin that runs the aggregations: ``pandas`` (default),
+    ``duckdb`` or ``bigquery`` (runs in BigQuery; needs ``connection``, a ``bigquery``
+    connection with a ``scratch_dataset``, and bigquery table sources).
     Main-table ``derived`` features are computed after the aggregations and may use them.
     """
 
     engine: str = "pandas"
+    connection: str | None = None
     as_of: AsOfConfig | None = None
     tables: dict[str, TableConfig] = Field(default_factory=dict)
     aggregations: list[AggregationConfig] = Field(default_factory=list)
@@ -394,6 +408,8 @@ class ExperimentConfig(_Section):
         sources = {"data.source": self.data.source}
         if self.features is not None:
             sources.update({f"features.tables.{n}.source": t.source for n, t in self.features.tables.items()})
+            if self.features.connection is not None and self.features.connection not in self.connections:
+                raise ValueError(f"features.connection {self.features.connection!r} is not defined in connections")
         for where, source in sources.items():
             if source is not None and source.connection is not None and source.connection not in self.connections:
                 raise ValueError(f"{where}.connection {source.connection!r} is not defined in connections")

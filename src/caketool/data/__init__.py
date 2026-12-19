@@ -6,9 +6,12 @@
 - `make_split`: the splitter named in the config (``random``, ``stratified``, ``time``,
   ``group``, ``kfold``); returns a `Split` of row positions with its own fingerprint.
 - `load_dataset`, `feature_columns`, `split_xy`: read data and pick feature columns.
-- `FileSource`, `open_source`, `data_source`: where data lives (local or ``gs://`` CSV/Parquet;
-  source plugins), described cheaply as a `SourceInfo` and read into pandas.
+- `FileSource`, `open_source`, `data_source`: where data lives (local or ``gs://`` CSV/Parquet,
+  BigQuery tables and queries; source plugins), described cheaply as a `SourceInfo` and
+  read into pandas.
 """
+
+from caketool.core.registry import plugins as _plugins
 
 from .checks import (
     DEFAULT_CHECKS,
@@ -24,6 +27,8 @@ from .io import data_source, feature_columns, load_dataset, load_from_config, ro
 from .schema import ColumnSchema, DataSchema, SchemaIssue, SchemaReport, column_kind
 from .sources import FileSource, Source, SourceInfo, open_source, resolve_options
 from .splitters import Split, make_split, splitter
+
+_plugins.register_lazy("source", "bigquery", "caketool.data.bigquery:bigquery_source")
 
 __all__ = [
     "DEFAULT_CHECKS",

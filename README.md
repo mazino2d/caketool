@@ -29,6 +29,9 @@ pip install "caketool[serve]"        # online serving (FastAPI)
 pip install "caketool[mlflow]"       # MLflow tracker and model registry
 pip install "caketool[wandb]"        # Weights & Biases tracker
 pip install "caketool[parquet]"      # Parquet input/output
+pip install "caketool[gcs]"          # gs:// files
+pip install "caketool[bigquery]"     # BigQuery sources and feature engine
+pip install "caketool[duckdb]"       # DuckDB feature engine
 pip install "caketool[all]"
 ```
 
@@ -93,7 +96,8 @@ reproduce) is in [`examples/end_to_end`](examples/end_to_end).
 
 `data.path` reads a local CSV or Parquet file. `data.source` reads from anywhere a
 source plugin can: the built-in `file` source takes a local path, a Parquet directory or
-an fsspec URL such as `gs://` (`pip install "caketool[gcs]"`). Connections are declared
+an fsspec URL such as `gs://` (`pip install "caketool[gcs]"`); the `bigquery` source
+(`[bigquery]` extra) reads a table or a query. Connections are declared
 once; an option value `env:NAME` is read from the environment, so secrets stay out of
 the config. Every run records the source's location and a version token (size + mtime,
 or the object's generation/etag) next to the content fingerprint of the data.
@@ -138,6 +142,25 @@ selection:
     - {type: correlation, threshold: 0.95}
 ```
 
+Aggregations run on an engine: `pandas` (default), `duckdb` (`[duckdb]` extra) or
+`bigquery` (`[bigquery]` extra). The SQL engines compile the same plan to SQL, with
+quoted identifiers and every value passed as a query parameter; `bigquery` runs it in
+the warehouse, so related tables are never downloaded, only the feature table comes
+back. A dry run checks the bytes scanned against `max_bytes_billed` first.
+
+```yaml
+connections:
+  dwh: {type: bigquery, options: {project: my-project, scratch_dataset: tmp, max_bytes_billed: 50000000000}}
+features:
+  engine: bigquery
+  connection: dwh
+  as_of: {column: application_date}
+  tables:
+    bureau: {source: {type: bigquery, table: my-project.risk.bureau, connection: dwh}, key: customer_id, time_column: event_date}
+  aggregations:
+    - {table: bureau, columns: [amount], funcs: [sum, max], windows: [null, "365d"]}
+```
+
 Each run records `features.json` (every feature with its table, function and window),
 the fingerprint of the built features, and `selection.json` (every dropped feature with
 the step and reason). In Python, `run_training_pipeline(cfg, df, tables={"bureau": df_b})`
@@ -163,7 +186,7 @@ passes related tables already in memory.
 | --- | --- |
 | `caketool.core` | Config schema, plugin registry, seeding, environment capture, errors |
 | `caketool.data` | Data sources, quality checks, fingerprints, schema, splitters, loading |
-| `caketool.features` | Feature plans, expression language, engines, feature selection |
+| `caketool.features` | Feature plans, expression language, pandas/DuckDB/BigQuery engines, feature selection |
 | `caketool.modeling` | Model adapters, preprocessing, metrics, evaluator, tuning, `Trainer` |
 | `caketool.tracking` | `start_run`, local tracker, MLflow and W&B trackers, run queries |
 | `caketool.registry` | Model versions, aliases, promotion gates; local and MLflow registries |

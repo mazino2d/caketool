@@ -44,10 +44,12 @@ class FeatureBuild:
         }
 
 
-def get_engine(name: str, connections: Mapping[str, ConnectionConfig] | None = None) -> FeatureEngine:
-    """Build the engine plugin ``name``."""
+def get_engine(
+    name: str, connections: Mapping[str, ConnectionConfig] | None = None, connection: str | None = None
+) -> FeatureEngine:
+    """Build the engine plugin ``name`` with the named ``connection``."""
     factory = plugins.get("engine", name)
-    return factory(connections=dict(connections or {}))
+    return factory(connections=dict(connections or {}), connection=connection)
 
 
 def resolve_tables(
@@ -102,7 +104,7 @@ def build_features(
         raise ConfigError(f"Feature names collide with existing columns: {clash}")
     inputs = resolve_tables(config, connections, tables)
     sources = {n: v.describe() for n, v in inputs.items() if isinstance(v, Source) and n in _used(plan)}
-    engine = get_engine(config.engine, connections)
+    engine = get_engine(config.engine, connections, config.connection)
     aggregates = engine.aggregate(df, plan, {n: inputs[n] for n in _used(plan)}) if plan.steps else None
     frame = df if aggregates is None else pd.concat([df, aggregates[plan.aggregate_names]], axis=1)
     if plan.derived:
