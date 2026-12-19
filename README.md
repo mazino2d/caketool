@@ -182,6 +182,36 @@ the fingerprint of the built features, and `selection.json` (every dropped featu
 the step and reason). In Python, `run_training_pipeline(cfg, df, tables={"bureau": df_b})`
 passes related tables already in memory.
 
+### Feature groups
+
+Teams share features as **feature groups**: a named, versioned definition (entity,
+tables, aggregations, derived features, owner) published to a feature catalog. An
+experiment lists the groups it reuses and adds its own features:
+
+```yaml
+features:
+  as_of: {column: as_of}
+  catalog: {backend: local, uri: gs://my-bucket/features}   # or {backend: dbt, uri: target/manifest.json}
+  groups: [hn.activity, hn.engagement:2]                     # latest, or a pinned version
+  derived:
+    - {name: my_ratio, expr: "hn_activity_items_count_w7d / hn_activity_items_count_w30d"}
+```
+
+```bash
+caketool features publish group.yaml --catalog gs://my-bucket/features
+caketool features list --catalog gs://my-bucket/features
+caketool features show hn.activity --catalog gs://my-bucket/features
+caketool features usage hn.activity        # runs that used it
+```
+
+A group's features join on its `entity` column of the main table and are named
+`{group}_{table}_...` unless the group sets a prefix. A published version never
+changes (its hash covers everything that affects values), and every run records the
+group versions and hashes it used. The `local` catalog keeps YAML files in a directory
+or bucket; the `dbt` catalog reads groups from `meta.caketool` of dbt models in a
+`manifest.json`, and resolves `{type: dbt, table: <model>}` sources to the model's
+BigQuery table for the target the manifest was compiled for.
+
 ## What each step does
 
 | Step | What caketool does for you |

@@ -7,6 +7,7 @@ run, so a run can be reproduced from them.
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -42,7 +43,10 @@ class SourceConfig(_Section):
 
     ``file`` (built in) reads ``uri``: a local path, or a URL such as ``gs://bucket/x.parquet``
     (needs the ``[gcs]`` extra). ``bigquery`` (``[bigquery]`` extra) reads a ``table``
-    (``project.dataset.table``) or the result of a ``query``. ``format`` ``auto`` picks parquet for ``.parquet``/``.pq``
+    (``project.dataset.table``) or the result of a ``query``. ``dbt`` (``[bigquery]`` extra)
+    reads the BigQuery relation of a dbt model, seed or snapshot named by ``table`` (or a
+    dbt source as ``source_name.table_name``), looked up in the ``manifest`` option (a dbt
+    ``manifest.json``, so the relation follows the dbt target it was compiled for). ``format`` ``auto`` picks parquet for ``.parquet``/``.pq``
     and for directories, else csv. ``connection`` names an entry of the top-level
     ``connections`` whose options are passed to the reader; ``options`` adds or overrides
     them for this source. An option value ``env:NAME`` is read from the environment
@@ -74,6 +78,8 @@ class SourceConfig(_Section):
                 raise ValueError("a bigquery source needs exactly one of table or query")
             if self.uri is not None:
                 raise ValueError("a bigquery source takes a table or query, not a uri")
+        if self.type == "dbt" and (self.table is None or self.uri is not None or self.query is not None):
+            raise ValueError("a dbt source needs a table (a dbt model, or source_name.table_name) only")
         return self
 
 
@@ -282,6 +288,96 @@ class AsOfConfig(_Section):
         return self
 
 
+GROUP_NAME = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"
+
+
+def _check_aggregations(
+    tables: dict[str, "TableConfig"], aggregations: list["AggregationConfig"], where: str
+) -> set[str]:
+    """Aggregations reference defined tables, and nested ones come first."""
+    done: set[str] = set()
+    for i, agg in enumerate(aggregations):
+        if agg.table not in tables:
+            raise ValueError(f"aggregations[{i}]: table {agg.table!r} is not defined in {where}.tables")
+        if agg.into is not None:
+            if agg.into not in tables:
+                raise ValueError(f"aggregations[{i}]: into {agg.into!r} is not defined in {where}.tables")
+            if agg.into == agg.table:
+                raise ValueError(f"aggregations[{i}]: a table cannot be aggregated into itself")
+            if agg.into in done:
+                raise ValueError(
+                    f"aggregations[{i}]: {agg.table!r} is aggregated into {agg.into!r} after {agg.into!r} "
+                    "was already aggregated; list nested aggregations first"
+                )
+        done.add(agg.table)
+    return done
+
+
+class FeatureGroup(_Section):
+    """A named, versioned set of features that teams share through a feature catalog.
+
+    ``entity`` is the column of the main table the group's features describe (for example
+    ``user_name``); each table joins on it unless it sets its own ``on``. The group has no
+    ``as_of``: an experiment using the group decides the observation time. Aggregation
+    columns are named ``{prefix}_...`` with ``prefix`` defaulting to
+    ``{group}_{table}`` (dots in the group name become ``_``), so groups never collide.
+
+    A published version never changes: ``hash`` covers everything that affects feature
+    values (not ``owner`` or ``description``), and a catalog refuses to publish a different
+    definition under an existing version.
+
+    Examples
+    --------
+    >>> g = FeatureGroup(name="hn.activity", entity="user_name", tables={
+    ...     "items": {"source": {"type": "dbt", "table": "stg_hn_items"}, "key": "user_name",
+    ...               "time_column": "created_at"}},
+    ...     aggregations=[{"table": "items", "funcs": ["count"], "windows": [None, "30d"]}])
+    >>> g.ref
+    'hn.activity:1'
+    """
+
+    name: str = Field(pattern=GROUP_NAME)
+    version: int = Field(1, ge=1)
+    entity: str = Field(min_length=1)
+    owner: str | None = None
+    description: str | None = None
+    tables: dict[str, TableConfig] = Field(min_length=1)
+    aggregations: list[AggregationConfig] = Field(default_factory=list)
+    derived: list[DerivedFeature] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check(self) -> "FeatureGroup":
+        _check_aggregations(self.tables, self.aggregations, "group")
+        if not self.aggregations and not self.derived:
+            raise ValueError("a feature group needs aggregations or derived features")
+        return self
+
+    @property
+    def ref(self) -> str:
+        """``name:version``."""
+        return f"{self.name}:{self.version}"
+
+    @property
+    def hash(self) -> str:
+        """SHA-256 of the definition, without ``owner`` and ``description``."""
+        data = self.model_dump(mode="json", exclude={"owner", "description"})
+        return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class CatalogConfig(_Section):
+    """Where feature groups are published: ``backend`` names a catalog plugin.
+
+    ``local`` (default) keeps one YAML file per group version under ``uri`` (a directory,
+    or an fsspec URL such as ``gs://bucket/features``; default ``.caketool/features``).
+    ``dbt`` reads groups from ``meta.caketool`` of the models in a dbt ``manifest.json``
+    (``uri``); it is read-only. ``options`` are passed to the backend.
+    """
+
+    backend: str = "local"
+    uri: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
 class FeaturesConfig(_Section):
     """Feature engineering: aggregates of related tables and derived columns.
 
@@ -293,7 +389,15 @@ class FeaturesConfig(_Section):
     Main-table ``derived`` features are computed after the aggregations and may use them.
     ``encoders`` (target, WOE) are fitted on the target inside the model, on training
     rows only, and saved with it.
+
+    ``groups`` adds published feature groups from the ``catalog`` (see `FeatureGroup`):
+    ``name`` for the latest version or ``name:version``. Their tables are named
+    ``{group}__{table}`` (for ``tables=`` overrides) and their features join on the group's
+    ``entity`` column of the main table; the experiment's own aggregations and derived
+    features are added to them.
     """
+
+    _omit_when_default: ClassVar[frozenset[str]] = frozenset({"groups", "catalog"})
 
     engine: str = "pandas"
     connection: str | None = None
@@ -302,26 +406,19 @@ class FeaturesConfig(_Section):
     aggregations: list[AggregationConfig] = Field(default_factory=list)
     derived: list[DerivedFeature] = Field(default_factory=list)
     encoders: list[EncoderConfig] = Field(default_factory=list)
+    groups: list[str] = Field(default_factory=list)
+    catalog: CatalogConfig | None = None
 
     @model_validator(mode="after")
     def _check_tables(self) -> "FeaturesConfig":
-        done: set[str] = set()
+        _check_aggregations(self.tables, self.aggregations, "features")
         for i, agg in enumerate(self.aggregations):
-            if agg.table not in self.tables:
-                raise ValueError(f"aggregations[{i}]: table {agg.table!r} is not defined in features.tables")
-            if agg.into is not None:
-                if agg.into not in self.tables:
-                    raise ValueError(f"aggregations[{i}]: into {agg.into!r} is not defined in features.tables")
-                if agg.into == agg.table:
-                    raise ValueError(f"aggregations[{i}]: a table cannot be aggregated into itself")
-                if agg.into in done:
-                    raise ValueError(
-                        f"aggregations[{i}]: {agg.table!r} is aggregated into {agg.into!r} after {agg.into!r} "
-                        "was already aggregated; list nested aggregations first"
-                    )
-            elif any(w is not None for w in agg.windows) and self.as_of is None:
+            if agg.into is None and any(w is not None for w in agg.windows) and self.as_of is None:
                 raise ValueError(f"aggregations[{i}]: windows need features.as_of")
-            done.add(agg.table)
+        for ref in self.groups:
+            name, _, version = ref.partition(":")
+            if not re.match(GROUP_NAME, name) or (version and not version.isdigit()):
+                raise ValueError(f"groups: {ref!r} is not 'name' or 'name:version'")
         return self
 
 

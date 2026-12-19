@@ -1,8 +1,9 @@
 """Build features: run a `FeaturesConfig` against a main table.
 
-`build_features` opens each related table (its configured source, or a DataFrame or
-`Source` you pass), lets the engine compute the aggregations, then computes the
-main-table derived features in pandas. It never reads the target.
+`build_features` expands the configured feature groups from their catalog, opens each
+related table (its configured source, or a DataFrame or `Source` you pass), lets the
+engine compute the aggregations, then computes the main-table derived features in
+pandas. It never reads the target.
 """
 
 from collections.abc import Mapping
@@ -11,12 +12,13 @@ from typing import Any
 
 import pandas as pd
 
-from caketool.core.config import ConnectionConfig, FeaturesConfig
+from caketool.core.config import ConnectionConfig, FeatureGroup, FeaturesConfig
 from caketool.core.errors import ConfigError
 from caketool.core.logging import get_logger
 from caketool.core.registry import plugins
 from caketool.data.sources import Source, SourceInfo, open_source
 
+from .catalog import FeatureCatalog, expand_groups
 from .engines import FeatureEngine, TableInput
 from .expr import evaluate, to_feature
 from .plan import FeaturePlan, build_plan
@@ -33,15 +35,21 @@ class FeatureBuild:
     features: list[str]
     sources: dict[str, SourceInfo] = field(default_factory=dict)
     engine: str = "pandas"
+    groups: list[FeatureGroup] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        """JSON-compatible description: engine, sources and one record per feature."""
-        return {
+        """JSON-compatible description: engine, groups, sources and one record per feature."""
+        out: dict[str, Any] = {
             "engine": self.engine,
             "rows": len(self.frame),
             "features": self.plan.describe(),
             "sources": {k: v.model_dump(mode="json") for k, v in self.sources.items()},
         }
+        if self.groups:
+            out["groups"] = [
+                {"name": g.name, "version": g.version, "hash": g.hash, "owner": g.owner} for g in self.groups
+            ]
+        return out
 
 
 def get_engine(
@@ -73,6 +81,7 @@ def build_features(
     config: FeaturesConfig,
     connections: Mapping[str, ConnectionConfig] | None = None,
     tables: Mapping[str, TableInput] | None = None,
+    catalog: FeatureCatalog | None = None,
 ) -> FeatureBuild:
     """Add the configured features to ``df``.
 
@@ -86,6 +95,9 @@ def build_features(
     tables : mapping, optional
         DataFrames or `Source` objects replacing configured table sources by name
         (for example the same tables at prediction time, or data already in memory).
+        Tables of feature groups are named ``{group}__{table}``.
+    catalog : FeatureCatalog, optional
+        Where ``config.groups`` are read from (default: ``config.catalog``).
 
     Returns
     -------
@@ -98,6 +110,7 @@ def build_features(
         If a feature name collides with an existing column, a column is missing, or an
         expression is invalid.
     """
+    config, groups = expand_groups(config, catalog)
     plan = build_plan(config)
     clash = sorted(set(plan.output_names) & set(df.columns))
     if clash:
@@ -112,7 +125,9 @@ def build_features(
         for name, expr in plan.derived:
             frame[name] = to_feature(evaluate(expr, frame))
     logger.info("Built %d features with the %s engine", len(plan.output_names), engine.name)
-    return FeatureBuild(frame=frame, plan=plan, features=plan.output_names, sources=sources, engine=engine.name)
+    return FeatureBuild(
+        frame=frame, plan=plan, features=plan.output_names, sources=sources, engine=engine.name, groups=groups
+    )
 
 
 def _used(plan: FeaturePlan) -> list[str]:
