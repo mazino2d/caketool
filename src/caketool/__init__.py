@@ -8,6 +8,8 @@ with one config and one interface from experiment to serving:
 - **data**: data sources (local or ``gs://`` CSV/Parquet, source plugins), data quality
   checks, dataset/split fingerprints, schema inference and enforcement, reproducible
   splitters (random, stratified, time, group, k-fold).
+- **features**: point-in-time aggregates of related tables, derived columns in a
+  portable expression language, and feature selection on training rows.
 - **tracking**: `start_run` records config, seed, environment, git state, params,
   metrics and artifacts; local SQLite/file tracker by default.
 - **modeling**: scikit-learn/XGBoost/LightGBM adapters with built-in preprocessing,

@@ -31,4 +31,4 @@ jobs:
       python-version: "3.10"
       install: pip install -e ".[docs]"
       # pdoc follows __all__, so subpackages and backend modules are listed explicitly.
-      pre-build: pdoc caketool caketool.core caketool.data caketool.modeling caketool.tracking caketool.tracking.mlflow caketool.tracking.wandb caketool.registry caketool.registry.mlflow caketool.serving caketool.monitoring caketool.pipelines caketool.cli -o docs/api/
+      pre-build: pdoc caketool caketool.core caketool.data caketool.features caketool.modeling caketool.tracking caketool.tracking.mlflow caketool.tracking.wandb caketool.registry caketool.registry.mlflow caketool.serving caketool.monitoring caketool.pipelines caketool.cli -o docs/api/
