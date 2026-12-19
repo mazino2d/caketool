@@ -6,7 +6,9 @@ dialect aware (``bigquery``, ``duckdb``) and safe by construction:
 
 - identifiers are always quoted (and embedded quote characters escaped);
 - every literal, including window lengths and constant ``as_of`` values, is a query
-  parameter, never pasted into the SQL text;
+  parameter, never pasted into the SQL text, except in ``inline`` mode (SQL for dbt
+  models, which take no parameters), where `sql_literal` renders it escaped and
+  type-checked;
 - semantics match the pandas engine: division by zero, ``log`` of non-positive values,
   ``least``/``greatest`` and ``clip`` with a missing argument all give NULL.
 
@@ -14,6 +16,7 @@ Datetime time columns are compared as epoch seconds, so windows such as ``"90d"`
 the same on ``DATE``, ``DATETIME`` and ``TIMESTAMP`` columns.
 """
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -64,14 +67,52 @@ DIALECTS = {
 }
 
 
+def sql_literal(value: Any, d: Dialect) -> str:
+    """A SQL literal for ``value``: None, bool, int, finite float, str or timestamp.
+
+    Raises
+    ------
+    ConfigError
+        For any other type, or a non-finite float.
+    """
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ConfigError(f"Cannot write the non-finite number {value!r} as a SQL literal")
+        return repr(value)
+    if isinstance(value, pd.Timestamp):
+        return f"TIMESTAMP {sql_literal(value.isoformat(), d)}"
+    if isinstance(value, str):
+        if d.name == "bigquery":
+            escaped = (
+                value.replace("\\", "\\\\")
+                .replace("'", "\\'")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t")
+            )
+        else:
+            escaped = value.replace("'", "''")
+        return f"'{escaped}'"
+    raise ConfigError(f"Cannot write {type(value).__name__} {value!r} as a SQL literal")
+
+
 @dataclass
 class Params:
-    """Collected query parameters, named ``p0``, ``p1``, ..."""
+    """Collected query parameters, named ``p0``, ``p1``, ...; with ``inline``, literals."""
 
     dialect: Dialect
     values: dict[str, Any] = field(default_factory=dict)
+    inline: bool = False
 
     def add(self, value: Any) -> str:
+        if self.inline:
+            return sql_literal(value, self.dialect)
         name = f"p{len(self.values)}"
         self.values[name] = value
         return f"{self.dialect.param_prefix}{name}"
@@ -225,7 +266,9 @@ class CompiledPlan:
     outputs: list[str]
 
 
-def compile_plan(plan: FeaturePlan, dialect: str, tables: dict[str, str], time: TimeSpec) -> CompiledPlan:
+def compile_plan(
+    plan: FeaturePlan, dialect: str, tables: dict[str, str], time: TimeSpec, inline: bool = False
+) -> CompiledPlan:
     """Compile ``plan`` to one query returning ``__row`` and every aggregate column.
 
     Parameters
@@ -237,11 +280,13 @@ def compile_plan(plan: FeaturePlan, dialect: str, tables: dict[str, str], time: 
         parenthesised subquery), plus ``__main``.
     time : TimeSpec
         Whether time columns are datetimes, and the constant ``as_of`` if there is one.
+    inline : bool
+        Write literals into the SQL (escaped) instead of query parameters.
     """
     if dialect not in DIALECTS:
         raise ConfigError(f"Unknown SQL dialect {dialect!r}")
     d = DIALECTS[dialect]
-    params = Params(d)
+    params = Params(d, inline=inline)
     ctes: list[str] = []
     current: dict[str, str] = {}
 

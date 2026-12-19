@@ -18,6 +18,7 @@ from caketool.core.registry import plugins as _plugins
 
 from .build import FeatureBuild, build_features, get_engine, resolve_tables
 from .catalog import DbtCatalog, FeatureCatalog, LocalCatalog, expand_groups, get_catalog, group_usage, parse_ref
+from .dbt_export import DbtModel, export_dbt_model, verify_snapshot
 from .encoders import FeatureEncoders, WOEColumn
 from .engines import FeatureEngine, PandasEngine
 from .expr import Expr, evaluate, parse_expr
@@ -29,7 +30,10 @@ _plugins.register_lazy("engine", "bigquery", "caketool.features.sql_engines:BigQ
 
 __all__ = [
     "DbtCatalog",
+    "DbtModel",
     "Expr",
+    "export_dbt_model",
+    "verify_snapshot",
     "FeatureCatalog",
     "FeatureBuild",
     "FeatureEncoders",

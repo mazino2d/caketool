@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from caketool.core.config import ConnectionConfig, FeatureGroup, FeaturesConfig
@@ -21,7 +22,7 @@ from caketool.data.sources import Source, SourceInfo, open_source
 from .catalog import FeatureCatalog, expand_groups
 from .engines import FeatureEngine, TableInput
 from .expr import evaluate, to_feature
-from .plan import FeaturePlan, build_plan
+from .plan import FeaturePlan, as_of_value, build_plan
 
 logger = get_logger(__name__)
 
@@ -111,14 +112,15 @@ def build_features(
         expression is invalid.
     """
     config, groups = expand_groups(config, catalog)
-    plan = build_plan(config)
-    clash = sorted(set(plan.output_names) & set(df.columns))
+    clash = sorted(set(build_plan(config).output_names) & set(df.columns))
     if clash:
         raise ConfigError(f"Feature names collide with existing columns: {clash}")
+    work, config = floor_as_of(df, config)
+    plan = build_plan(config)
     inputs = resolve_tables(config, connections, tables)
     sources = {n: v.describe() for n, v in inputs.items() if isinstance(v, Source) and n in _used(plan)}
     engine = get_engine(config.engine, connections, config.connection)
-    aggregates = engine.aggregate(df, plan, {n: inputs[n] for n in _used(plan)}) if plan.steps else None
+    aggregates = engine.aggregate(work, plan, {n: inputs[n] for n in _used(plan)}) if plan.steps else None
     frame = df if aggregates is None else pd.concat([df, aggregates[plan.aggregate_names]], axis=1)
     if plan.derived:
         frame = frame.copy()
@@ -128,6 +130,45 @@ def build_features(
     return FeatureBuild(
         frame=frame, plan=plan, features=plan.output_names, sources=sources, engine=engine.name, groups=groups
     )
+
+
+AS_OF_DAY = "__caketool_as_of"
+
+
+def floor_day(values: Any) -> Any:
+    """Start of the day of datetimes (UTC, without zone), or ``floor`` of numbers."""
+    if isinstance(values, pd.Series):
+        if pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_bool_dtype(values):
+            return np.floor(values.astype(float))
+        times = values if pd.api.types.is_datetime64_any_dtype(values) else pd.to_datetime(values.astype(object))
+        if getattr(times.dt, "tz", None) is not None:
+            times = times.dt.tz_convert("UTC").dt.tz_localize(None)
+        return times.dt.floor("D")
+    if isinstance(values, (int, float)) and not isinstance(values, bool):
+        return float(np.floor(values))
+    stamp = pd.Timestamp(values)
+    if stamp.tzinfo is not None:
+        stamp = stamp.tz_convert("UTC").tz_localize(None)
+    return stamp.floor("D")
+
+
+def floor_as_of(df: pd.DataFrame, config: FeaturesConfig) -> tuple[pd.DataFrame, FeaturesConfig]:
+    """Apply ``as_of.granularity``: the frame and config the engine sees (``df`` is unchanged)."""
+    as_of = config.as_of
+    if as_of is None or as_of.granularity is None:
+        return df, config
+    if as_of.column is not None:
+        if as_of.column not in df.columns:
+            raise ConfigError(f"as_of column {as_of.column!r} is not in the main table")
+        work = df.assign(**{AS_OF_DAY: floor_day(df[as_of.column])})
+        new = as_of.model_copy(update={"column": AS_OF_DAY, "granularity": None})
+    else:
+        work = df
+        value = floor_day(as_of_value(as_of))
+        new = as_of.model_copy(
+            update={"value": value.isoformat() if isinstance(value, pd.Timestamp) else value, "granularity": None}
+        )
+    return work, config.model_copy(update={"as_of": new})
 
 
 def _used(plan: FeaturePlan) -> list[str]:

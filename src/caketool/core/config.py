@@ -275,11 +275,17 @@ class AsOfConfig(_Section):
     """The observation time of each main row: a ``column`` of the main table, or one
     ``value`` for all rows (for example ``0`` when time columns count days relative to
     the application). Related rows count only if their time is strictly before it
-    (``inclusive: true`` also keeps rows at exactly ``as_of``)."""
+    (``inclusive: true`` also keeps rows at exactly ``as_of``). ``granularity: day``
+    truncates ``as_of`` to the start of its day (UTC for zoned times; ``floor`` for
+    numbers), so a row observed on day D sees events before 00:00 of D: the rule a daily
+    feature snapshot built by dbt follows."""
+
+    _omit_when_default: ClassVar[frozenset[str]] = frozenset({"granularity"})
 
     column: str | None = None
     value: int | float | str | None = None
     inclusive: bool = False
+    granularity: Literal["day"] | None = None
 
     @model_validator(mode="after")
     def _check_one(self) -> "AsOfConfig":
@@ -359,8 +365,12 @@ class FeatureGroup(_Section):
 
     @property
     def hash(self) -> str:
-        """SHA-256 of the definition, without ``owner`` and ``description``."""
+        """SHA-256 of the definition, without ``owner``, ``description`` and where tables are
+        read from in one environment (a source's ``connection`` and dbt ``manifest`` option)."""
         data = self.model_dump(mode="json", exclude={"owner", "description"})
+        for table in data["tables"].values():
+            table["source"].pop("connection", None)
+            table["source"].get("options", {}).pop("manifest", None)
         return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

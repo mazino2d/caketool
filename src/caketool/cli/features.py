@@ -113,3 +113,81 @@ def features_usage(
         extra = f"  {metric}={value:.6g}" if value is not None else ""
         started = r["started"].strftime("%Y-%m-%d %H:%M") if r["started"] else ""
         typer.echo(f"{r['run_id']}  {r['experiment']:<24} v{r['version'] or '-'}  {started}{extra}")
+
+
+@features_app.command("export")
+@cli_errors
+def features_export(
+    ref: Annotated[str, typer.Argument(help="Group as name or name:version.")],
+    out: Annotated[Path, typer.Option("--out", "-o", help="Directory of the dbt models.")] = Path("models/features"),
+    lookback: Annotated[
+        str, typer.Option("--lookback", help="Entities active in this duration before a snapshot get a row.")
+    ] = "90d",
+    backend: BackendOption = "local",
+    catalog: CatalogOption = None,
+    config: ConfigOption = None,
+) -> None:
+    """Write a group's dbt model (daily feature snapshots) and its schema YAML."""
+    from caketool.features.catalog import parse_ref
+    from caketool.features.dbt_export import export_dbt_model
+
+    group = _catalog(backend, catalog, config).get(*parse_ref(ref))
+    model = export_dbt_model(group, lookback=lookback)
+    for path in model.write(out):
+        typer.echo(f"wrote {path}")
+    typer.echo(f"{model.name}: {len(model.features)} features")
+
+
+@features_app.command("verify")
+@cli_errors
+def features_verify(
+    ref: Annotated[str, typer.Argument(help="Group as name or name:version.")],
+    manifest: Annotated[
+        str | None, typer.Option("--manifest", help="dbt manifest.json (default: the dbt catalog's).")
+    ] = None,
+    relation: Annotated[
+        str | None, typer.Option("--relation", help="project.dataset.table of the model (default: from the manifest).")
+    ] = None,
+    snapshot_date: Annotated[
+        str | None, typer.Option("--snapshot-date", help="YYYY-MM-DD (default: the latest).")
+    ] = None,
+    sample: Annotated[int, typer.Option("--sample", help="Entities to recompute.")] = 1000,
+    engine: Annotated[str, typer.Option("--engine", help="Engine that recomputes: pandas or bigquery.")] = "pandas",
+    connection: Annotated[str | None, typer.Option("--connection", help="Connection of the engine.")] = None,
+    project: Annotated[str | None, typer.Option("--project", help="BigQuery project of the query.")] = None,
+    location: Annotated[str | None, typer.Option("--location", help="BigQuery location.")] = None,
+    backend: BackendOption = "dbt",
+    catalog: CatalogOption = None,
+    config: ConfigOption = None,
+) -> None:
+    """Recompute a sample of a group's dbt model with caketool; exit 1 on any mismatch."""
+    import json
+
+    from caketool.core.config import load_config
+    from caketool.data.bigquery import bigquery_module
+    from caketool.data.dbt import dbt_relation
+    from caketool.features.catalog import parse_ref
+    from caketool.features.dbt_export import model_name, snapshot_sql, verify_snapshot
+
+    from .app import fail
+
+    cat = _catalog(backend, catalog, config)
+    group = cat.get(*parse_ref(ref))
+    if relation is None:
+        path = manifest or (getattr(cat, "uri", None) if backend == "dbt" else None)
+        if not path:
+            raise fail("Give --relation, or --manifest / the dbt catalog to find the model")
+        relation = dbt_relation(json.loads(Path(path).read_text(encoding="utf-8")), model_name(group))
+    connections = load_config(config).connections if config is not None else None
+    client = bigquery_module().Client(project=project, location=location)
+    rows = client.query(snapshot_sql(relation, group.entity, sample, snapshot_date)).to_dataframe()
+    report = verify_snapshot(group, rows, connections=connections, engine=engine, connection=connection)
+    typer.echo(f"{relation}  snapshot={report.snapshot_date or '-'}  rows={report.rows}")
+    for name, count in report.mismatches.items():
+        if count:
+            typer.echo(f"  MISMATCH {name}: {count} rows")
+    for ex in report.examples:
+        typer.echo(f"    {ex}")
+    if not report.ok:
+        raise fail("verify failed" if report.rows else "no rows in the snapshot")
+    typer.echo(f"ok: {len(report.mismatches)} features match")
