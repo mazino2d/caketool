@@ -88,6 +88,15 @@ class ModelBundle:
         return self.metadata.ref
 
     @property
+    def config(self) -> Any:
+        """The training `ExperimentConfig`, if the bundle carries ``config.yaml``."""
+        if self.config_text is None:
+            return None
+        from caketool.core.config import load_config
+
+        return load_config(yaml.safe_load(self.config_text) or {})
+
+    @property
     def task(self) -> str:
         return self.metadata.task
 

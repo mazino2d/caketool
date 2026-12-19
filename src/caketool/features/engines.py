@@ -117,7 +117,9 @@ def _prepare_columns(rel: pd.DataFrame, step: AggStep) -> pd.DataFrame:
             raise ConfigError(f"Table {step.table!r} has no column {out.column!r}")
         s = rel[out.column]
         if out.func in _NUMERIC_FUNCS:
-            if pd.api.types.is_bool_dtype(s) or str(s.dtype) == "boolean":
+            if s.notna().sum() == 0:  # empty or all missing (e.g. a header-only CSV reads as text)
+                rel[out.column] = pd.Series(np.nan, index=s.index, dtype=float)
+            elif pd.api.types.is_bool_dtype(s) or str(s.dtype) == "boolean":
                 rel[out.column] = s.astype("Float64").astype(float)
             elif not pd.api.types.is_numeric_dtype(s):
                 raise ConfigError(

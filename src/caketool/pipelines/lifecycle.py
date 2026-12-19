@@ -269,8 +269,12 @@ def run_batch_inference(
     output: str = "all",
     chunk_size: int = 100_000,
     log: PredictionLog | str | Path | None = None,
+    tables: dict | None = None,
 ) -> pd.DataFrame | Path:
-    """Score ``source`` with ``model`` (``name@alias``, ``name:3`` or a `Predictor`)."""
+    """Score ``source`` with ``model`` (``name@alias``, ``name:3`` or a `Predictor`).
+
+    Features in the training config are built per chunk; ``tables`` replaces the
+    configured related tables by name."""
     predictor = model if isinstance(model, Predictor) else Predictor.from_registry(model, registry)
     if log is not None and not isinstance(log, PredictionLog):
         log = PredictionLog(log)
@@ -281,6 +285,7 @@ def run_batch_inference(
         output=output,
         chunk_size=chunk_size,
         log=log,  # type: ignore[arg-type]
+        tables=tables,
     )
 
 
@@ -311,8 +316,13 @@ def run_monitoring(
     if current is not None:
         df = _frame(current)
         scores: np.ndarray | None = None
+        predictor = Predictor(bundle)
         try:
-            scores = Predictor(bundle).predict_score(df)
+            df = predictor.build(df)
+        except Exception as e:  # noqa: BLE001 - drift on the raw inputs is still useful
+            logger.warning("Could not build features for monitoring: %s", e)
+        try:
+            scores = predictor.predict_score(df)
         except Exception as e:  # noqa: BLE001 - drift on inputs is still useful
             logger.warning("Could not score current data for prediction drift: %s", e)
         report = detector.detect(df, scores=scores)

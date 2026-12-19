@@ -247,6 +247,23 @@ class AggregationConfig(_Section):
         return self
 
 
+class EncoderConfig(_Section):
+    """An encoder fitted on the target inside the model (training rows only, out of fold).
+
+    ``target``: smoothed target mean per category (``smooth``: ``None`` for automatic).
+    ``woe``: weight of evidence per bin (``bins`` quantile bins for numeric columns,
+    categories otherwise); binary tasks only. Each column is replaced by
+    ``<column>_te`` / ``<column>_woe`` unless ``keep_original``.
+    """
+
+    type: Literal["target", "woe"]
+    columns: list[str] = Field(min_length=1)
+    cv: int = Field(5, ge=2)
+    smooth: float | None = None
+    bins: int = Field(10, ge=2)
+    keep_original: bool = False
+
+
 class AsOfConfig(_Section):
     """The observation time of each main row: a ``column`` of the main table, or one
     ``value`` for all rows (for example ``0`` when time columns count days relative to
@@ -273,6 +290,8 @@ class FeaturesConfig(_Section):
     ``duckdb`` or ``bigquery`` (runs in BigQuery; needs ``connection``, a ``bigquery``
     connection with a ``scratch_dataset``, and bigquery table sources).
     Main-table ``derived`` features are computed after the aggregations and may use them.
+    ``encoders`` (target, WOE) are fitted on the target inside the model, on training
+    rows only, and saved with it.
     """
 
     engine: str = "pandas"
@@ -281,6 +300,7 @@ class FeaturesConfig(_Section):
     tables: dict[str, TableConfig] = Field(default_factory=dict)
     aggregations: list[AggregationConfig] = Field(default_factory=list)
     derived: list[DerivedFeature] = Field(default_factory=list)
+    encoders: list[EncoderConfig] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_tables(self) -> "FeaturesConfig":
@@ -317,7 +337,11 @@ class SelectionConfig(_Section):
     """Feature selection, run on training rows only, in order.
 
     Built-in steps: ``missing`` (``max_rate``), ``constant`` (``max_share``),
-    ``correlation`` (``threshold``), ``stability`` (``max_psi``, needs a time column).
+    ``correlation`` (``threshold``), ``stability`` (``max_psi``, needs a time column),
+    ``importance`` (null importance: drops features whose importance is not above the
+    ``percentile`` of their importance over ``null_runs`` fits on a shuffled target;
+    ``keep_top`` keeps the most important; ``params`` overrides model params for these
+    fits, e.g. fewer trees).
     Statistics use at most ``max_rows`` training rows (seeded sample). ``keep`` lists
     features no step may drop.
     """

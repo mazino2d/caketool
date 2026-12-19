@@ -8,12 +8,14 @@
 - Engines (plugin kind ``engine``): ``pandas`` (reference), ``duckdb`` and ``bigquery``
   (`caketool.features.sql` compiles the plan to SQL; only the feature table comes back).
 - `select_features`: selection steps (plugin kind ``selector``) run on training rows
-  only: ``missing``, ``constant``, ``correlation``, ``stability``.
+  only: ``missing``, ``constant``, ``correlation``, ``stability``, ``importance``.
+- `FeatureEncoders`: target and WOE encoders fitted inside the model, out of fold.
 """
 
 from caketool.core.registry import plugins as _plugins
 
 from .build import FeatureBuild, build_features, get_engine, resolve_tables
+from .encoders import FeatureEncoders, WOEColumn
 from .engines import FeatureEngine, PandasEngine
 from .expr import Expr, evaluate, parse_expr
 from .plan import FeaturePlan, build_plan
@@ -25,11 +27,13 @@ _plugins.register_lazy("engine", "bigquery", "caketool.features.sql_engines:BigQ
 __all__ = [
     "Expr",
     "FeatureBuild",
+    "FeatureEncoders",
     "FeatureEngine",
     "FeaturePlan",
     "PandasEngine",
     "SelectionContext",
     "SelectionResult",
+    "WOEColumn",
     "build_features",
     "build_plan",
     "evaluate",
