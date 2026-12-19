@@ -80,9 +80,17 @@ class BigQuerySource:
 
     def read(self) -> pd.DataFrame:
         if self.table is not None:
-            return self.client.list_rows(self.table).to_dataframe()
+            kind = getattr(self.client.get_table(self.table), "table_type", "TABLE")
+            if kind in (None, "TABLE", "EXTERNAL", "SNAPSHOT"):
+                return self.client.list_rows(self.table).to_dataframe()
+            # views (dbt staging models) cannot be listed: query them
+            return self._query(f"SELECT * FROM {self.sql_ref()}")
+        assert self.query is not None
+        return self._query(self.query)
+
+    def _query(self, sql: str) -> pd.DataFrame:
         bigquery = bigquery_module()
-        dry = self.client.query(self.query, job_config=bigquery.QueryJobConfig(dry_run=True, use_query_cache=False))
+        dry = self.client.query(sql, job_config=bigquery.QueryJobConfig(dry_run=True, use_query_cache=False))
         scanned = int(dry.total_bytes_processed or 0)
         if self.max_bytes_billed is not None and scanned > int(self.max_bytes_billed):
             raise ConfigError(
@@ -91,7 +99,7 @@ class BigQuerySource:
         config = bigquery.QueryJobConfig()
         if self.max_bytes_billed is not None:
             config.maximum_bytes_billed = int(self.max_bytes_billed)
-        return self.client.query(self.query, job_config=config).to_dataframe()
+        return self.client.query(sql, job_config=config).to_dataframe()
 
 
 def bigquery_source(config: SourceConfig, connection: ConnectionConfig | None = None) -> BigQuerySource:
