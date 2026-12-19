@@ -73,6 +73,7 @@ class Predictor:
         self.build_aggregates = build_aggregates
         self._config = bundle.config
         self._plan: Any = None
+        self._features: Any = None
         self._table_cache: dict[str, Any] = {}
         self.strict = strict
         self.threshold = threshold if threshold is not None else (bundle.metadata.threshold or 0.5)
@@ -116,8 +117,15 @@ class Predictor:
 
     @property
     def feature_config(self) -> Any:
-        """The training config's ``features`` section, or ``None``."""
-        return None if self._config is None else self._config.features
+        """The training config's ``features`` section with its feature groups expanded
+        from their catalog (read once), or ``None``."""
+        if self._config is None or self._config.features is None:
+            return None
+        if self._features is None:
+            from caketool.features.catalog import expand_groups
+
+            self._features, _ = expand_groups(self._config.features)
+        return self._features
 
     def _resolved_tables(self, tables: Mapping[str, Any] | None) -> dict[str, Any]:
         from caketool.data.sources import Source

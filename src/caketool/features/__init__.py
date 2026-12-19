@@ -10,11 +10,14 @@
 - `select_features`: selection steps (plugin kind ``selector``) run on training rows
   only: ``missing``, ``constant``, ``correlation``, ``stability``, ``importance``.
 - `FeatureEncoders`: target and WOE encoders fitted inside the model, out of fold.
+- Feature groups and catalogs (plugin kind ``catalog``): ``local`` and ``dbt``;
+  `expand_groups` resolves ``features.groups`` into tables and aggregations.
 """
 
 from caketool.core.registry import plugins as _plugins
 
 from .build import FeatureBuild, build_features, get_engine, resolve_tables
+from .catalog import DbtCatalog, FeatureCatalog, LocalCatalog, expand_groups, get_catalog, group_usage, parse_ref
 from .encoders import FeatureEncoders, WOEColumn
 from .engines import FeatureEngine, PandasEngine
 from .expr import Expr, evaluate, parse_expr
@@ -25,11 +28,14 @@ _plugins.register_lazy("engine", "duckdb", "caketool.features.sql_engines:DuckDB
 _plugins.register_lazy("engine", "bigquery", "caketool.features.sql_engines:BigQueryEngine")
 
 __all__ = [
+    "DbtCatalog",
     "Expr",
+    "FeatureCatalog",
     "FeatureBuild",
     "FeatureEncoders",
     "FeatureEngine",
     "FeaturePlan",
+    "LocalCatalog",
     "PandasEngine",
     "SelectionContext",
     "SelectionResult",
@@ -37,8 +43,12 @@ __all__ = [
     "build_features",
     "build_plan",
     "evaluate",
+    "expand_groups",
+    "get_catalog",
     "get_engine",
+    "group_usage",
     "parse_expr",
+    "parse_ref",
     "resolve_tables",
     "select_features",
     "selector",

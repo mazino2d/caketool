@@ -29,6 +29,7 @@ from .sources import FileSource, Source, SourceInfo, open_source, resolve_option
 from .splitters import Split, make_split, splitter
 
 _plugins.register_lazy("source", "bigquery", "caketool.data.bigquery:bigquery_source")
+_plugins.register_lazy("source", "dbt", "caketool.data.dbt:dbt_source")
 
 __all__ = [
     "DEFAULT_CHECKS",

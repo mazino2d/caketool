@@ -242,7 +242,10 @@ class Trainer:
             if cfg.features is not None:
                 build = build_features(df, cfg.features, cfg.connections, tables)
                 df = build.frame
-                run.log_params({"features": {"engine": build.engine, "count": len(build.features)}})
+                params: dict[str, Any] = {"engine": build.engine, "count": len(build.features)}
+                if build.groups:
+                    params["groups"] = [g.ref for g in build.groups]
+                run.log_params({"features": params})
                 run.log_dict(build.to_dict(), "features.json")
                 if build.features:
                     run.log_dataset(df[build.features], "features")
