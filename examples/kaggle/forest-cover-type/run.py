@@ -7,7 +7,7 @@ competitions; the code below them is the same for every dogfood notebook.
 import subprocess
 import sys
 
-CAKETOOL_VERSION = "2.0.0"
+CAKETOOL_VERSION = "2.1.0"
 subprocess.run(
     [sys.executable, "-m", "pip", "install", "-q", f"caketool[lightgbm]=={CAKETOOL_VERSION}"],
     check=True,
@@ -75,7 +75,13 @@ def find_input(name: str) -> str:
 caketool.core.set_verbosity("INFO")
 print("caketool", caketool.__version__)
 
-cfg = caketool.load_config(yaml.safe_load(CONFIG))
+raw = yaml.safe_load(CONFIG)
+# related tables may name competition files ("bureau.csv"): resolve them under /kaggle/input
+for table in (raw.get("features") or {}).get("tables", {}).values():
+    uri = table["source"].get("uri", "")
+    if uri and "/" not in uri:
+        table["source"]["uri"] = find_input(uri)
+cfg = caketool.load_config(raw)
 train = pd.read_csv(find_input(KAGGLE["train"]))
 test = pd.read_csv(find_input(KAGGLE["test"]))
 
@@ -83,6 +89,7 @@ test = pd.read_csv(find_input(KAGGLE["test"]))
 result = run_training_pipeline(cfg, train, promote_to="prod")
 metrics = {**result.metrics, **result.train.cv_metrics}
 print({k: round(v, 4) for k, v in sorted(metrics.items()) if not k.startswith("train.")})
+print(f"{len(result.train.features)} features")
 print(f"Registered {result.version.ref}; promoted: {result.promotion.promoted} {result.promotion.reasons}")
 
 # serve: schema-checked predictions from the registry
@@ -95,7 +102,7 @@ submission.to_csv("/kaggle/working/submission.csv", index=False)
 print(submission.head())
 
 # monitor: drift of the competition test set against the training reference
-drift = DriftDetector.from_bundle(predictor.bundle).detect(test, scores=predictor.predict_score(test))
+drift = DriftDetector.from_bundle(predictor.bundle).detect(predictor.build(test), scores=predictor.predict_score(test))
 print(drift.summary())
 
 # reproduce: retrain from the stored config, metrics must match exactly
