@@ -340,6 +340,23 @@ class TestBigQuerySource:
         with pytest.raises(ConfigError, match="max_bytes_billed"):
             BigQuerySource(query="SELECT 1", max_bytes_billed=10, client=FakeClient(scanned=50)).read()
 
+    def test_view_is_queried(self, fake_bigquery):
+        from caketool.data.bigquery import BigQuerySource
+
+        class ViewClient(FakeClient):
+            def get_table(self, table_id):
+                t = FakeTable()
+                t.table_type = "VIEW"
+                return t
+
+            def list_rows(self, table):
+                raise AssertionError("views cannot be listed")
+
+        frame = pd.DataFrame({"a": [1]})
+        client = ViewClient(result=frame)
+        assert BigQuerySource(table="p.d.v", client=client).read().equals(frame)
+        assert client.queries[-1][0] == "SELECT * FROM `p.d.v`"
+
     def test_config(self):
         with pytest.raises(ValueError, match="exactly one of table or query"):
             SourceConfig(type="bigquery")

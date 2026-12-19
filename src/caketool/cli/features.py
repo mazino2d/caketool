@@ -153,7 +153,11 @@ def features_verify(
     ] = None,
     sample: Annotated[int, typer.Option("--sample", help="Entities to recompute.")] = 1000,
     engine: Annotated[str, typer.Option("--engine", help="Engine that recomputes: pandas or bigquery.")] = "pandas",
-    connection: Annotated[str | None, typer.Option("--connection", help="Connection of the engine.")] = None,
+    connection: Annotated[str | None, typer.Option("--connection", help="Connection of the engine (--config).")] = None,
+    scratch_dataset: Annotated[
+        str | None,
+        typer.Option("--scratch-dataset", help="bigquery engine without --config: dataset for its temporary table."),
+    ] = None,
     project: Annotated[str | None, typer.Option("--project", help="BigQuery project of the query.")] = None,
     location: Annotated[str | None, typer.Option("--location", help="BigQuery location.")] = None,
     backend: BackendOption = "dbt",
@@ -179,6 +183,17 @@ def features_verify(
             raise fail("Give --relation, or --manifest / the dbt catalog to find the model")
         relation = dbt_relation(json.loads(Path(path).read_text(encoding="utf-8")), model_name(group))
     connections = load_config(config).connections if config is not None else None
+    if engine == "bigquery" and connection is None:
+        if scratch_dataset is None:
+            raise fail("The bigquery engine needs --scratch-dataset, or --config with --connection")
+        from caketool.core.config import ConnectionConfig
+
+        options = {"project": project, "location": location, "scratch_dataset": scratch_dataset}
+        connection = "verify"
+        connections = {
+            **(connections or {}),
+            connection: ConnectionConfig(type="bigquery", options={k: v for k, v in options.items() if v}),
+        }
     client = bigquery_module().Client(project=project, location=location)
     rows = client.query(snapshot_sql(relation, group.entity, sample, snapshot_date)).to_dataframe()
     report = verify_snapshot(group, rows, connections=connections, engine=engine, connection=connection)

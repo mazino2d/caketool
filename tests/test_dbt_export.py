@@ -259,6 +259,18 @@ def test_export_and_verify_cli(tmp_path, monkeypatch):
     rows.loc[0, "hn_activity_ev_v_mean"] = 99.0
     result = runner.invoke(app, [*args, "--relation", "p.d.t"])
     assert result.exit_code == 1 and "MISMATCH hn_activity_ev_v_mean" in result.output
+    result = runner.invoke(app, [*args, "--relation", "p.d.t", "--engine", "bigquery"])
+    assert result.exit_code == 1 and "--scratch-dataset" in result.output
+    seen = {}
+    monkeypatch.setattr(
+        "caketool.features.dbt_export.verify_snapshot",
+        lambda g, r, **kw: seen.update(kw) or verify_snapshot(g, r, tables={"hn_activity__ev": events}),
+    )
+    rows.loc[0, "hn_activity_ev_v_mean"] = float("nan")
+    flags = ["--relation", "p.d.t", "--engine", "bigquery", "--scratch-dataset", "tmp", "--project", "p"]
+    runner.invoke(app, [*args, *flags])
+    assert seen["connection"] == "verify"
+    assert seen["connections"]["verify"].options == {"project": "p", "scratch_dataset": "tmp"}
 
 
 def test_dbt_catalog_hash_ignores_bindings(tmp_path):
