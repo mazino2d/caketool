@@ -22,6 +22,9 @@ _INSTALL_HINTS = {
     "pyarrow": "caketool[parquet]",
     "fsspec": "caketool[gcs]",
     "gcsfs": "caketool[gcs]",
+    "duckdb": "caketool[duckdb]",
+    "google.cloud.bigquery": "caketool[bigquery]",
+    "db_dtypes": "caketool[bigquery]",
 }
 
 

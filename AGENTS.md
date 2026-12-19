@@ -88,7 +88,7 @@ The docs site is MkDocs (blog in `docs/`) plus the pdoc API reference built into
 ```text
 src/caketool/core/        Config schema (Pydantic), plugin registry, seed, env capture, errors, logging, deps
 src/caketool/data/        Data quality checks, dataset/split fingerprints, schema, splitters
-src/caketool/features/    Feature plans, expression language, engines (pandas), feature selection
+src/caketool/features/    Feature plans, expression language, engines (pandas, SQL: DuckDB/BigQuery), feature selection
 src/caketool/modeling/    Model adapters, preprocessing, metrics, evaluator, tuning, Trainer
 src/caketool/tracking/    Run context, local SQLite/file tracker, MLflow/W&B adapters
 src/caketool/registry/    Model versions, aliases, promotion gates; local and MLflow registries

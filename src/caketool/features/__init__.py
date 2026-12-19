@@ -5,16 +5,22 @@
   `FeaturesConfig`. Built before the split, from data only (never the target).
 - `parse_expr` / `evaluate`: the portable expression language used by ``where``,
   ``expr`` and table ``derived`` columns.
-- Engines (plugin kind ``engine``): ``pandas`` (reference).
+- Engines (plugin kind ``engine``): ``pandas`` (reference), ``duckdb`` and ``bigquery``
+  (`caketool.features.sql` compiles the plan to SQL; only the feature table comes back).
 - `select_features`: selection steps (plugin kind ``selector``) run on training rows
   only: ``missing``, ``constant``, ``correlation``, ``stability``.
 """
+
+from caketool.core.registry import plugins as _plugins
 
 from .build import FeatureBuild, build_features, get_engine, resolve_tables
 from .engines import FeatureEngine, PandasEngine
 from .expr import Expr, evaluate, parse_expr
 from .plan import FeaturePlan, build_plan
 from .selection import SelectionContext, SelectionResult, select_features, selector
+
+_plugins.register_lazy("engine", "duckdb", "caketool.features.sql_engines:DuckDBEngine")
+_plugins.register_lazy("engine", "bigquery", "caketool.features.sql_engines:BigQueryEngine")
 
 __all__ = [
     "Expr",
