@@ -18,6 +18,11 @@ and PR descriptions.
 
 ## Design principles
 
+Where caketool is heading, and how to judge a new feature against its three goals
+(reliability, reproducibility, automation), is in
+[`.claude/skills/caketool-design/SKILL.md`](.claude/skills/caketool-design/SKILL.md).
+Read it before designing a feature.
+
 1. **Light core, heavy extras.** The core install stays small (numpy, pandas,
    scikit-learn, scipy, pydantic, pyyaml, joblib, typer). Any other framework or service
    goes behind an optional extra:
