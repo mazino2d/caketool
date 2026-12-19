@@ -137,13 +137,19 @@ class Trainer:
         train: tuple[pd.DataFrame, pd.Series],
         valid: tuple[pd.DataFrame, pd.Series] | None,
     ) -> ModelAdapter:
-        features = self.config.features
+        # encoders on the columns present: the importance step fits on candidates only
+        specs = self.config.features.encoders if self.config.features is not None else []
+        encoders = []
+        for spec in specs:
+            columns = [c for c in spec.columns if c in train[0].columns]
+            if columns:
+                encoders.append(spec if columns == spec.columns else spec.model_copy(update={"columns": columns}))
         model = build_model(
             self.config.model,
             self.config.task,
             seed=self.config.seed,
             params=params,
-            encoders=list(features.encoders) if features is not None else None,
+            encoders=encoders or None,
         )
         if valid is not None and len(valid[0]):
             return model.fit(train[0], train[1], valid[0], valid[1])
@@ -271,7 +277,12 @@ class Trainer:
                     seed=cfg.seed,
                     fit_model=lambda X, y, **o: self._fit({**cfg.model.params, **o}, (X, y), None),
                 )
-                selection = select_features(rows[features], cfg.selection, context)
+                # encoder inputs are the encoders' to handle: selection never drops them
+                encoders = cfg.features.encoders if cfg.features is not None else []
+                encoded = [c for e in encoders for c in e.columns if c in features]
+                protect = [c for c in dict.fromkeys(encoded) if c not in cfg.selection.keep]
+                sel_cfg = cfg.selection.model_copy(update={"keep": [*cfg.selection.keep, *protect]})
+                selection = select_features(rows[features], sel_cfg, context)
                 features = selection.kept
                 run.log_params({"selection": {"kept": len(selection.kept), "dropped": len(selection.dropped)}})
                 run.log_dict(selection.to_dict(), "selection.json")

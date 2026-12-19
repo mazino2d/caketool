@@ -253,7 +253,8 @@ class EncoderConfig(_Section):
     ``target``: smoothed target mean per category (``smooth``: ``None`` for automatic).
     ``woe``: weight of evidence per bin (``bins`` quantile bins for numeric columns,
     categories otherwise); binary tasks only. Each column is replaced by
-    ``<column>_te`` / ``<column>_woe`` unless ``keep_original``.
+    ``<column>_te`` / ``<column>_woe`` unless ``keep_original``. Feature selection never
+    drops an encoder's columns.
     """
 
     type: Literal["target", "woe"]

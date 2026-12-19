@@ -103,6 +103,33 @@ class TestTargetLeakage:
         scores = Predictor(bundle).predict_score(df.head(5))
         assert len(scores) == 5
 
+    def test_selection_never_drops_encoder_columns(self, tmp_path):
+        df = _noise_category(800)
+        df.loc[df.index[:700], "noise_cat"] = None  # 87% missing: the missing step would drop it
+        result, _ = _train(
+            df,
+            {"encoders": [{"type": "target", "columns": ["noise_cat"]}]},
+            selection={"steps": [{"type": "missing", "max_rate": 0.5}]},
+            tmp_path=tmp_path,
+        )
+        assert result.features == ["noise_cat", "signal"]
+
+    def test_importance_selection_with_encoders(self, tmp_path):
+        df = _noise_category(800)
+        df["grade"] = np.where(df["signal"] > 0, "A", "B")
+        result, _ = _train(
+            df,
+            {"encoders": [{"type": "target", "columns": ["noise_cat"]}, {"type": "woe", "columns": ["grade"]}]},
+            selection={"steps": [{"type": "importance", "null_runs": 2}]},
+            tmp_path=tmp_path,
+            model={
+                "type": "sklearn",
+                "estimator": "sklearn.ensemble.RandomForestClassifier",
+                "params": {"n_estimators": 30},
+            },
+        )
+        assert {"noise_cat", "grade"} <= set(result.features)
+
 
 class TestImportanceSelection:
     def test_null_importance_drops_noise(self, tmp_path):
