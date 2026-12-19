@@ -11,7 +11,7 @@ experiment YAML) and `KAGGLE` (file names, id and submission columns) blocks dif
 | `house-prices` | regression | log1p target transform, k-fold CV, many categorical and missing columns |
 | `forest-cover-type` | multiclass | multiclass metrics and predictions |
 
-Flow: install `caketool==<pre-release>` → `run_training_pipeline` (checks, split, train,
+Flow: install `caketool==<version>` → `run_training_pipeline` (checks, split, train,
 evaluate, track under `/kaggle/working/.caketool`, register, promote to `@prod` behind
 the gate) → `Predictor.from_registry` (schema-checked) → `submission.csv` →
 `DriftDetector` (test set vs training reference) → `reproduce_run` (metrics must match).
