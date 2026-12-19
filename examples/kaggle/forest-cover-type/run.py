@@ -7,9 +7,9 @@ competitions; the code below them is the same for every dogfood notebook.
 import subprocess
 import sys
 
-CAKETOOL_VERSION = "2.0.0b3"
+CAKETOOL_VERSION = "2.0.0"
 subprocess.run(
-    [sys.executable, "-m", "pip", "install", "-q", "--pre", f"caketool[lightgbm]=={CAKETOOL_VERSION}"],
+    [sys.executable, "-m", "pip", "install", "-q", f"caketool[lightgbm]=={CAKETOOL_VERSION}"],
     check=True,
 )
 
