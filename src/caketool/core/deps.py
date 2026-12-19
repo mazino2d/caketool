@@ -20,6 +20,8 @@ _INSTALL_HINTS = {
     "uvicorn": "caketool[serve]",
     "httpx": "caketool[serve]",
     "pyarrow": "caketool[parquet]",
+    "fsspec": "caketool[gcs]",
+    "gcsfs": "caketool[gcs]",
 }
 
 

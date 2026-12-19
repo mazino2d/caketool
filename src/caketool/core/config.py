@@ -8,10 +8,10 @@ run, so a run can be reproduced from them.
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
 
 from .errors import ConfigError
 from .seed import DEFAULT_SEED
@@ -22,6 +22,61 @@ Task = Literal["binary", "multiclass", "regression"]
 class _Section(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    # Fields added after 2.0.0 that are left out of the resolved config while they hold
+    # their default, so configs written before them keep their config hash.
+    _omit_when_default: ClassVar[frozenset[str]] = frozenset()
+
+    @model_serializer(mode="wrap")
+    def _omit_defaults(self, handler: Any) -> Any:
+        data = handler(self)
+        for name in self._omit_when_default:
+            if name in data and getattr(self, name) == type(self).model_fields[name].get_default(
+                call_default_factory=True
+            ):
+                del data[name]
+        return data
+
+
+class SourceConfig(_Section):
+    """Where a dataset is read from. ``type`` names a source plugin.
+
+    ``file`` (built in) reads ``uri``: a local path, or a URL such as ``gs://bucket/x.parquet``
+    (needs the ``[gcs]`` extra). ``format`` ``auto`` picks parquet for ``.parquet``/``.pq``
+    and for directories, else csv. ``connection`` names an entry of the top-level
+    ``connections`` whose options are passed to the reader; ``options`` adds or overrides
+    them for this source. An option value ``env:NAME`` is read from the environment
+    variable ``NAME`` when the data is opened, so secrets stay out of the config.
+
+    Examples
+    --------
+    >>> SourceConfig(uri="gs://bucket/train.parquet").type
+    'file'
+    """
+
+    type: str = "file"
+    uri: str | None = None
+    format: Literal["auto", "csv", "parquet"] = "auto"
+    connection: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_file(self) -> "SourceConfig":
+        if self.type == "file" and not self.uri:
+            raise ValueError("a file source needs a uri")
+        return self
+
+
+class ConnectionConfig(_Section):
+    """A named connection shared by sources: a ``type`` and its options.
+
+    ``storage`` connections hold filesystem options for file sources (for example a
+    GCS ``project`` or ``token``). Option values ``env:NAME`` are read from the
+    environment when the data is opened.
+    """
+
+    type: str
+    options: dict[str, Any] = Field(default_factory=dict)
+
 
 class DataConfig(_Section):
     """Where the data is and what its columns mean.
@@ -29,13 +84,19 @@ class DataConfig(_Section):
     ``features`` ``None`` means every column except ``target``, ``id_columns``,
     ``time_column``, ``group_column`` and ``drop_columns``.
 
+    The data comes from ``source`` (see `SourceConfig`) or, as a shorthand for a file
+    source, ``path`` and ``format``; set one or the other.
+
     ``checks`` names the data quality checks to run (``None``: the default set);
     ``check_params`` passes options per check, e.g. ``{"missing_rate": {"warn": 0.5}}``;
     ``fail_on`` decides which level stops a pipeline.
     """
 
+    _omit_when_default: ClassVar[frozenset[str]] = frozenset({"source"})
+
     path: str | None = None
     format: Literal["auto", "csv", "parquet"] = "auto"
+    source: SourceConfig | None = None
     target: str
     features: list[str] | None = None
     id_columns: list[str] = Field(default_factory=list)
@@ -48,6 +109,8 @@ class DataConfig(_Section):
 
     @model_validator(mode="after")
     def _check_roles(self) -> "DataConfig":
+        if self.source is not None and (self.path is not None or self.format != "auto"):
+            raise ValueError("set data.source or data.path/data.format, not both")
         special = [self.target, *self.id_columns, *self.drop_columns]
         special += [c for c in (self.time_column, self.group_column) if c]
         if self.features is not None:
@@ -167,6 +230,8 @@ class ExperimentConfig(_Section):
     'stratified'
     """
 
+    _omit_when_default: ClassVar[frozenset[str]] = frozenset({"connections"})
+
     name: str = Field(min_length=1)
     task: Task
     seed: int = Field(DEFAULT_SEED, ge=0, lt=2**32)
@@ -178,9 +243,13 @@ class ExperimentConfig(_Section):
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)
     registry: RegistryConfig = Field(default_factory=RegistryConfig)
+    connections: dict[str, ConnectionConfig] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check_task(self) -> "ExperimentConfig":
+        source = self.data.source
+        if source is not None and source.connection is not None and source.connection not in self.connections:
+            raise ValueError(f"data.source.connection {source.connection!r} is not defined in connections")
         if self.split.method is None:
             default = "random" if self.task == "regression" else "stratified"
             object.__setattr__(self.split, "method", default)

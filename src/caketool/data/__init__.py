@@ -6,6 +6,8 @@
 - `make_split`: the splitter named in the config (``random``, ``stratified``, ``time``,
   ``group``, ``kfold``); returns a `Split` of row positions with its own fingerprint.
 - `load_dataset`, `feature_columns`, `split_xy`: read data and pick feature columns.
+- `FileSource`, `open_source`, `data_source`: where data lives (local or ``gs://`` CSV/Parquet;
+  source plugins), described cheaply as a `SourceInfo` and read into pandas.
 """
 
 from .checks import (
@@ -18,8 +20,9 @@ from .checks import (
     run_checks,
 )
 from .fingerprint import array_fingerprint, dataset_fingerprint
-from .io import feature_columns, load_dataset, load_from_config, role_columns, split_xy
+from .io import data_source, feature_columns, load_dataset, load_from_config, role_columns, split_xy
 from .schema import ColumnSchema, DataSchema, SchemaIssue, SchemaReport, column_kind
+from .sources import FileSource, Source, SourceInfo, open_source, resolve_options
 from .splitters import Split, make_split, splitter
 
 __all__ = [
@@ -28,19 +31,25 @@ __all__ = [
     "CheckResult",
     "ColumnSchema",
     "DataSchema",
+    "FileSource",
     "QualityReport",
     "SchemaIssue",
     "SchemaReport",
+    "Source",
+    "SourceInfo",
     "Split",
     "array_fingerprint",
     "check",
     "check_split",
     "column_kind",
+    "data_source",
     "dataset_fingerprint",
     "feature_columns",
     "load_dataset",
     "load_from_config",
     "make_split",
+    "open_source",
+    "resolve_options",
     "role_columns",
     "run_checks",
     "split_xy",

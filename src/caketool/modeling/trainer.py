@@ -24,7 +24,7 @@ from caketool.core.errors import ConfigError
 from caketool.core.logging import get_logger
 from caketool.core.registry import build_plugin
 from caketool.data.checks import QualityReport, check_split, run_checks
-from caketool.data.io import feature_columns, load_from_config
+from caketool.data.io import data_source, feature_columns
 from caketool.data.schema import DataSchema
 from caketool.data.splitters import Split, make_split
 from caketool.monitoring.reference import ReferenceProfile
@@ -157,9 +157,15 @@ class Trainer:
             If quality or split checks fail at the ``data.fail_on`` level.
         """
         cfg = self.config
+        source_info = None
         if df is None:
-            df = load_from_config(cfg.data)
+            source = data_source(cfg.data, cfg.connections)
+            source_info = source.describe()
+            df = source.read()
         with start_run(cfg, tracker=self.tracker, name=run_name, tags={"kind": "train", **(tags or {})}) as run:
+            if source_info is not None:
+                run.log_params({"data.source": source_info.model_dump(mode="json", exclude={"version"})})
+                run.log_dict(source_info.model_dump(mode="json"), "source.json")
             run.log_dataset(df, "full")
             quality = run_checks(df, cfg.data, cfg.task)
             split = make_split(df, cfg)

@@ -169,7 +169,7 @@ def reproduce_run(
     with tempfile.TemporaryDirectory() as tmp:
         config = load_config(tracker.download_artifact(run_id, "config.yaml", Path(tmp)))
     if df is None:
-        df = load_dataset(data_path) if data_path is not None else load_from_config(config.data)
+        df = load_dataset(data_path) if data_path is not None else load_from_config(config.data, config.connections)
 
     from caketool import __version__
     from caketool.core.env import git_info

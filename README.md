@@ -89,11 +89,28 @@ print(report.summary())
 A complete runnable script (train → promote → serve → drift → delayed labels →
 reproduce) is in [`examples/end_to_end`](examples/end_to_end).
 
+## Data sources
+
+`data.path` reads a local CSV or Parquet file. `data.source` reads from anywhere a
+source plugin can: the built-in `file` source takes a local path, a Parquet directory or
+an fsspec URL such as `gs://` (`pip install "caketool[gcs]"`). Connections are declared
+once; an option value `env:NAME` is read from the environment, so secrets stay out of
+the config. Every run records the source's location and a version token (size + mtime,
+or the object's generation/etag) next to the content fingerprint of the data.
+
+```yaml
+connections:
+  lake: {type: storage, options: {project: my-gcp-project, token: env:GCS_TOKEN}}
+data:
+  source: {uri: gs://my-bucket/churn/train.parquet, connection: lake}
+  target: churned
+```
+
 ## What each step does
 
 | Step | What caketool does for you |
 | --- | --- |
-| Data | Quality checks (missing, constant, duplicates, infinite, target leakage), dataset fingerprint, feature schema inferred from training rows |
+| Data | Sources (local or `gs://` CSV/Parquet), quality checks (missing, constant, duplicates, infinite, target leakage), dataset fingerprint, feature schema inferred from training rows |
 | Split | Seeded random / stratified / time (cutoff, no leakage) / group / k-fold; checks id and group overlap between parts |
 | Train | Preprocessing fitted on training rows only, early stopping on validation rows only, optional Optuna tuning (each trial a child run), optional `log1p` target transform |
 | Evaluate | Task metrics per split and per fold (AUC, gini, KS, logloss, F1, RMSE, RMSLE, …) |
@@ -107,7 +124,7 @@ reproduce) is in [`examples/end_to_end`](examples/end_to_end).
 | Package | Purpose |
 | --- | --- |
 | `caketool.core` | Config schema, plugin registry, seeding, environment capture, errors |
-| `caketool.data` | Data quality checks, fingerprints, schema, splitters, loading |
+| `caketool.data` | Data sources, quality checks, fingerprints, schema, splitters, loading |
 | `caketool.modeling` | Model adapters, preprocessing, metrics, evaluator, tuning, `Trainer` |
 | `caketool.tracking` | `start_run`, local tracker, MLflow and W&B trackers, run queries |
 | `caketool.registry` | Model versions, aliases, promotion gates; local and MLflow registries |
@@ -116,7 +133,7 @@ reproduce) is in [`examples/end_to_end`](examples/end_to_end).
 | `caketool.pipelines` | Lifecycle functions for any scheduler: train, reproduce, evaluate, infer, monitor |
 | `caketool.cli` | The `caketool` command |
 
-Every extension point (model, tracker, registry, splitter, check, metric, tuner) is a
+Every extension point (source, model, tracker, registry, splitter, check, metric, tuner) is a
 plugin looked up by name; third-party packages add their own through the
 `caketool.plugins` entry-point group.
 

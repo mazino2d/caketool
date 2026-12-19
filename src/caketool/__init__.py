@@ -5,8 +5,9 @@ with one config and one interface from experiment to serving:
 
 - **core**: validated experiment config (YAML + overrides), plugin registry, seeding,
   environment capture.
-- **data**: data quality checks, dataset/split fingerprints, schema inference and
-  enforcement, reproducible splitters (random, stratified, time, group, k-fold).
+- **data**: data sources (local or ``gs://`` CSV/Parquet, source plugins), data quality
+  checks, dataset/split fingerprints, schema inference and enforcement, reproducible
+  splitters (random, stratified, time, group, k-fold).
 - **tracking**: `start_run` records config, seed, environment, git state, params,
   metrics and artifacts; local SQLite/file tracker by default.
 - **modeling**: scikit-learn/XGBoost/LightGBM adapters with built-in preprocessing,

@@ -4,38 +4,46 @@ from pathlib import Path
 
 import pandas as pd
 
-from caketool.core.config import DataConfig
-from caketool.core.deps import check_dependencies
+from caketool.core.config import ConnectionConfig, DataConfig, SourceConfig
 from caketool.core.errors import ConfigError, DataQualityError
 
+from .sources import FileSource, Source, open_source
 
-def load_dataset(path: str | Path, format: str = "auto") -> pd.DataFrame:
-    """Read a CSV or Parquet file.
+
+def load_dataset(path: str | Path, format: str = "auto", storage_options: dict | None = None) -> pd.DataFrame:
+    """Read a CSV or Parquet file from a local path or an fsspec URL (see `FileSource`).
 
     Parameters
     ----------
     path : str or Path
     format : {"auto", "csv", "parquet"}
         ``auto`` picks from the extension (``.parquet``/``.pq`` → parquet, else csv).
+    storage_options : dict, optional
+        fsspec options for URLs such as ``gs://``.
     """
-    path = Path(path)
-    if not path.exists():
-        raise ConfigError(f"Data file not found: {path}")
-    if format == "auto":
-        format = "parquet" if path.suffix.lower() in (".parquet", ".pq") else "csv"
-    if format == "parquet":
-        check_dependencies("pyarrow")
-        return pd.read_parquet(path)
-    if format == "csv":
-        return pd.read_csv(path, float_precision="round_trip")  # exact floats on pandas 2 too
-    raise ConfigError(f"Unsupported data format {format!r}")
+    if format not in ("auto", "csv", "parquet"):
+        raise ConfigError(f"Unsupported data format {format!r}")
+    return FileSource(path, format, storage_options).read()  # type: ignore[arg-type]
 
 
-def load_from_config(config: DataConfig) -> pd.DataFrame:
-    """Load ``config.path`` with ``config.format``."""
+def data_source(config: DataConfig, connections: dict[str, ConnectionConfig] | None = None) -> Source:
+    """The `Source` for ``config.source``, or a file source for ``config.path``/``config.format``.
+
+    Raises
+    ------
+    ConfigError
+        If neither ``data.source`` nor ``data.path`` is set.
+    """
+    if config.source is not None:
+        return open_source(config.source, connections)
     if not config.path:
-        raise ConfigError("data.path is not set; pass a DataFrame instead or set data.path")
-    return load_dataset(config.path, config.format)
+        raise ConfigError("data.path or data.source is not set; pass a DataFrame instead or set one of them")
+    return open_source(SourceConfig(uri=config.path, format=config.format))
+
+
+def load_from_config(config: DataConfig, connections: dict[str, ConnectionConfig] | None = None) -> pd.DataFrame:
+    """Read the data named by ``config.source`` or ``config.path``."""
+    return data_source(config, connections).read()
 
 
 def role_columns(config: DataConfig) -> list[str]:
