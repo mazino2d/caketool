@@ -208,7 +208,7 @@ def features_verify(
     import json
 
     from caketool.core.config import load_config
-    from caketool.data.bigquery import bigquery_module
+    from caketool.data.bigquery import bigquery_module, to_frame
     from caketool.data.dbt import dbt_relation
     from caketool.features.catalog import parse_ref
     from caketool.features.dbt_export import model_name, snapshot_sql, verify_snapshot
@@ -245,7 +245,7 @@ def features_verify(
             connection: ConnectionConfig(type="bigquery", options={k: v for k, v in options.items() if v}),
         }
     client = bigquery_module().Client(project=project, location=location)
-    rows = client.query(snapshot_sql(relation, group.entity, sample, snapshot_date)).to_dataframe()
+    rows = to_frame(client.query(snapshot_sql(relation, group.entity, sample, snapshot_date)))
     report = verify_snapshot(
         group, rows, connections=connections, engine=engine, connection=connection, approximate=approximate
     )

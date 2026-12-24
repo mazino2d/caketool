@@ -22,6 +22,7 @@ from caketool.core.config import ConnectionConfig
 from caketool.core.deps import check_dependencies
 from caketool.core.errors import ConfigError
 from caketool.core.logging import get_logger
+from caketool.data.bigquery import to_frame
 from caketool.data.sources import resolve_options
 
 from .engines import TableInput
@@ -240,7 +241,7 @@ class BigQueryEngine:
             config = bigquery.QueryJobConfig(query_parameters=params)
             if limit is not None:
                 config.maximum_bytes_billed = int(limit)
-            result = client.query(compiled.sql, job_config=config).to_dataframe()
+            result = to_frame(client.query(compiled.sql, job_config=config))
         finally:
             client.delete_table(table_id, not_found_ok=True)
         return _result(main, plan, result)

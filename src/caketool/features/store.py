@@ -23,6 +23,7 @@ import pandas as pd
 from caketool.core.config import FeatureGroup, FeaturesConfig
 from caketool.core.errors import ConfigError, SchemaError
 from caketool.core.logging import get_logger
+from caketool.data.bigquery import to_frame
 
 from .catalog import FeatureCatalog, expand_groups, get_catalog
 from .dbt_export import SNAPSHOT, _OneGroup, model_name
@@ -93,7 +94,7 @@ class GroupSnapshots:
         return dict(meta.get("caketool_build") or {})
 
     def _query(self, sql: str) -> pd.DataFrame:
-        return self.client.query(sql).to_dataframe()
+        return to_frame(self.client.query(sql))
 
     def read(self, group: FeatureGroup, snapshot_date: str | None = None) -> tuple[str, pd.DataFrame]:
         """``(snapshot_date, rows)`` of one snapshot: the latest by default; a missing one raises."""
