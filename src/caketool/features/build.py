@@ -37,11 +37,13 @@ class FeatureBuild:
     sources: dict[str, SourceInfo] = field(default_factory=dict)
     engine: str = "pandas"
     groups: list[FeatureGroup] = field(default_factory=list)
+    bytes_processed: int | None = None  # BigQuery engine: bytes its query scanned
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-compatible description: engine, groups, sources and one record per feature."""
         out: dict[str, Any] = {
             "engine": self.engine,
+            "bytes_processed": self.bytes_processed,
             "rows": len(self.frame),
             "features": self.plan.describe(),
             "sources": {k: v.model_dump(mode="json") for k, v in self.sources.items()},
@@ -128,7 +130,13 @@ def build_features(
             frame[name] = to_feature(evaluate(expr, frame))
     logger.info("Built %d features with the %s engine", len(plan.output_names), engine.name)
     return FeatureBuild(
-        frame=frame, plan=plan, features=plan.output_names, sources=sources, engine=engine.name, groups=groups
+        frame=frame,
+        plan=plan,
+        features=plan.output_names,
+        sources=sources,
+        engine=engine.name,
+        groups=groups,
+        bytes_processed=getattr(engine, "bytes_processed", None),
     )
 
 

@@ -248,7 +248,8 @@ def export_dbt_model(group: FeatureGroup, lookback: str = "90d", dialect: str = 
         f"base AS (SELECT {', '.join(base_cols)} FROM spine INNER JOIN features AS f "
         f"ON f.{d.ident(ROW)} = spine.{d.ident(ROW)})",
     ]
-    return _features_model(group, plan, d, params, ctes, _header(group, SNAPSHOT))
+    build = {"layers": 1, "lookback": lookback}
+    return _features_model(group, plan, d, params, ctes, _header(group, SNAPSHOT), build)
 
 
 def _describe(row: dict[str, Any] | None) -> str:

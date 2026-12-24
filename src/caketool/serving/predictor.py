@@ -52,6 +52,12 @@ class Predictor:
     build_aggregates : bool
         Build missing aggregate features from related tables (default). ``False``
         (online serving) requires them in the input and only adds derived features.
+    snapshots : GroupSnapshots, optional
+        Read the features of the training config's feature groups from their daily dbt
+        snapshots (batch scoring) instead of computing them from raw tables; the
+        experiment's own features are still built from raw.
+    snapshot_date : str, optional
+        The snapshot to read (``YYYY-MM-DD``); default the latest. A missing one raises.
 
     Examples
     --------
@@ -67,8 +73,13 @@ class Predictor:
         threshold: float | None = None,
         tables: Mapping[str, Any] | None = None,
         build_aggregates: bool = True,
+        snapshots: Any = None,
+        snapshot_date: str | None = None,
     ) -> None:
         self.bundle = bundle
+        self.snapshots = snapshots
+        self.snapshot_date = snapshot_date
+        self.last_snapshots: Any = None
         self.tables = dict(tables or {})
         self.build_aggregates = build_aggregates
         self._config = bundle.config
@@ -127,11 +138,11 @@ class Predictor:
             self._features, _ = expand_groups(self._config.features)
         return self._features
 
-    def _resolved_tables(self, tables: Mapping[str, Any] | None) -> dict[str, Any]:
+    def _resolved_tables(self, tables: Mapping[str, Any] | None, features: Any = None) -> dict[str, Any]:
         from caketool.data.sources import Source
         from caketool.features.build import resolve_tables
 
-        features = self.feature_config
+        features = features if features is not None else self.feature_config
         given = {**self.tables, **dict(tables or {})}
         resolved = resolve_tables(features, self._config.connections, given)
         if features.engine != "pandas":
@@ -163,6 +174,8 @@ class Predictor:
         plan = self._plan
         aggregates = plan.aggregate_names
         present = [a for a in aggregates if a in df.columns]
+        if self.snapshots is not None and self._config.features.groups and not present:
+            return self._build_from_snapshots(df, tables)
         if aggregates and not present:
             if not self.build_aggregates:
                 raise SchemaError(
@@ -182,6 +195,18 @@ class Predictor:
         for name, expr in missing_derived:
             frame[name] = to_feature(evaluate(expr, frame))
         return frame
+
+    def _build_from_snapshots(self, df: pd.DataFrame, tables: Mapping[str, Any] | None) -> pd.DataFrame:
+        from caketool.features.build import build_features
+        from caketool.features.store import fill_from_snapshots
+
+        frame, rest, read = fill_from_snapshots(df, self._config.features, self.snapshots, self.snapshot_date)
+        self.last_snapshots = read
+        if not (rest.aggregations or rest.derived):
+            return frame
+        if rest.aggregations and not self.build_aggregates:
+            raise SchemaError("The experiment's own aggregate features need related tables (build_aggregates=False)")
+        return build_features(frame, rest, self._config.connections, self._resolved_tables(tables, rest)).frame
 
     # -- validation ---------------------------------------------------------------------
 

@@ -170,6 +170,7 @@ class BigQueryEngine:
         if not self.options.get("scratch_dataset"):
             raise ConfigError("The bigquery connection needs scratch_dataset for the temporary main table")
         self._client = client
+        self.bytes_processed: int | None = None
 
     @property
     def client(self) -> Any:
@@ -230,6 +231,7 @@ class BigQueryEngine:
                 job_config=bigquery.QueryJobConfig(query_parameters=params, dry_run=True, use_query_cache=False),
             )
             scanned = int(dry.total_bytes_processed or 0)
+            self.bytes_processed = scanned
             logger.info("BigQuery feature query will scan %.1f MB", scanned / 1e6)
             if limit is not None and scanned > int(limit):
                 raise ConfigError(

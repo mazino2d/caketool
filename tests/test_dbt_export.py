@@ -290,3 +290,13 @@ def test_dbt_catalog_hash_ignores_bindings(tmp_path):
     )
     assert bound.hash == group.hash
     assert _OneGroup(group).get("hn.activity", 1).ref == "hn.activity:1"
+
+
+def test_bigquery_sums_are_exact():
+    """FLOAT64 sums differ run to run in BigQuery: sums, means and std go through BIGNUMERIC."""
+    from caketool.features.dbt_export import export_dbt_model
+
+    sql = export_dbt_model(_group()).sql
+    assert "SUM(CAST(IF(IS_NAN(CAST(r.`v` AS FLOAT64))" in sql and "AS BIGNUMERIC)" in sql
+    assert "STDDEV_SAMP(CAST(IF(IS_NAN" in sql and "AVG(CAST(IF(IS_NAN" in sql
+    assert "BIGNUMERIC" not in export_dbt_model(_group(), dialect="duckdb").sql
