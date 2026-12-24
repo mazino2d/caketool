@@ -123,6 +123,12 @@ def features_export(
     lookback: Annotated[
         str, typer.Option("--lookback", help="Entities active in this duration before a snapshot get a row.")
     ] = "90d",
+    layers: Annotated[
+        int, typer.Option("--layers", help="1: one model over the raw tables; 2: daily partials + rollup.")
+    ] = 1,
+    reload: Annotated[
+        str, typer.Option("--reload", help="Two layers: days of partials each incremental run rebuilds.")
+    ] = "30d",
     backend: BackendOption = "local",
     catalog: CatalogOption = None,
     config: ConfigOption = None,
@@ -130,12 +136,18 @@ def features_export(
     """Write a group's dbt model (daily feature snapshots) and its schema YAML."""
     from caketool.features.catalog import parse_ref
     from caketool.features.dbt_export import export_dbt_model
+    from caketool.features.dbt_layers import export_dbt_layers
+
+    from .app import fail
 
     group = _catalog(backend, catalog, config).get(*parse_ref(ref))
-    model = export_dbt_model(group, lookback=lookback)
-    for path in model.write(out):
-        typer.echo(f"wrote {path}")
-    typer.echo(f"{model.name}: {len(model.features)} features")
+    if layers not in (1, 2):
+        raise fail("--layers is 1 or 2")
+    models = [export_dbt_model(group, lookback=lookback)] if layers == 1 else export_dbt_layers(group, lookback, reload)
+    for model in models:
+        for path in model.write(out):
+            typer.echo(f"wrote {path}")
+    typer.echo(f"{models[-1].name}: {len(models[-1].features)} features")
 
 
 @features_app.command("verify")
@@ -172,16 +184,19 @@ def features_verify(
     from caketool.data.dbt import dbt_relation
     from caketool.features.catalog import parse_ref
     from caketool.features.dbt_export import model_name, snapshot_sql, verify_snapshot
+    from caketool.features.dbt_layers import model_approximate
 
     from .app import fail
 
     cat = _catalog(backend, catalog, config)
     group = cat.get(*parse_ref(ref))
+    path = manifest or (getattr(cat, "uri", None) if backend == "dbt" else None)
+    parsed = json.loads(Path(path).read_text(encoding="utf-8")) if path else None
     if relation is None:
-        path = manifest or (getattr(cat, "uri", None) if backend == "dbt" else None)
-        if not path:
+        if parsed is None:
             raise fail("Give --relation, or --manifest / the dbt catalog to find the model")
-        relation = dbt_relation(json.loads(Path(path).read_text(encoding="utf-8")), model_name(group))
+        relation = dbt_relation(parsed, model_name(group))
+    approximate = model_approximate(parsed, model_name(group)) if parsed else []
     connections = load_config(config).connections if config is not None else None
     if engine == "bigquery" and connection is None:
         if scratch_dataset is None:
@@ -196,7 +211,9 @@ def features_verify(
         }
     client = bigquery_module().Client(project=project, location=location)
     rows = client.query(snapshot_sql(relation, group.entity, sample, snapshot_date)).to_dataframe()
-    report = verify_snapshot(group, rows, connections=connections, engine=engine, connection=connection)
+    report = verify_snapshot(
+        group, rows, connections=connections, engine=engine, connection=connection, approximate=approximate
+    )
     typer.echo(f"{relation}  snapshot={report.snapshot_date or '-'}  rows={report.rows}")
     for name, count in report.mismatches.items():
         if count:
