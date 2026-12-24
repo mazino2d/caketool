@@ -32,6 +32,7 @@ pip install "caketool[parquet]"      # Parquet input/output
 pip install "caketool[gcs]"          # gs:// files
 pip install "caketool[bigquery]"     # BigQuery sources and feature engine
 pip install "caketool[duckdb]"       # DuckDB feature engine
+pip install "caketool[feast]"        # Feast feature catalog (Python 3.11+, not in [all])
 pip install "caketool[all]"
 ```
 
@@ -191,7 +192,7 @@ experiment lists the groups it reuses and adds its own features:
 ```yaml
 features:
   as_of: {column: as_of}
-  catalog: {backend: local, uri: gs://my-bucket/features}   # or {backend: dbt, uri: target/manifest.json}
+  catalog: {backend: local, uri: gs://my-bucket/features}   # or dbt (a manifest.json) or feast (a registry)
   groups: [hn.activity, hn.engagement:2]                     # latest, or a pinned version
   derived:
     - {name: my_ratio, expr: "hn_activity_items_count_w7d / hn_activity_items_count_w30d"}
@@ -263,6 +264,40 @@ trains with and without it on the same folds and reports the metric difference Â
 deviation, the folds it wins, and each new feature's importance, missing rate and PSI (earliest
 vs latest quarter by `data.time_column`). `examples/feature-store-hn/` runs the whole flow on
 Hacker News data.
+
+#### Feast
+
+The `feast` catalog keeps groups in a [Feast](https://feast.dev) registry (a file or
+`gs://â€¦/registry.db`), so Feast tools see them too. Each group version becomes a feature
+view `<group>_v<N>` on its dbt features table, with one field per feature, the group's
+entity, owner and description, a one-day TTL, and the definition and hash in its tags:
+
+```bash
+caketool features publish group.yaml --backend feast --catalog gs://my-bucket/registry.db \
+    --option table=my-project.features.{model}
+caketool features list --backend feast --catalog gs://my-bucket/registry.db
+```
+
+```yaml
+catalog:
+  backend: feast
+  uri: gs://my-bucket/registry.db
+  options: {manifest: target/manifest.json, connection: dwh}   # where the groups' dbt sources live
+```
+
+```python
+cat = FeastCatalog("gs://my-bucket/registry.db")
+group = cat.get("hn.activity")
+cat.store.get_historical_features(entity_df=users, features=cat.feature_refs(group)).to_df()
+```
+
+caketool is the only writer: republishing a version with another definition is refused,
+republishing the same one refreshes its Feast objects, and a view changed outside caketool
+(its definition no longer matches its hash tag) is refused when read. `verify` also fails if
+the dbt model was generated from another definition than the catalog's. Feast needs
+Python 3.11+ and pandas < 3. Its BigQuery offline store needs a TIMESTAMP event column, so
+the source is a query adding `snapshot_ts = TIMESTAMP(snapshot_date)`; partitions are still
+pruned.
 
 ## What each step does
 

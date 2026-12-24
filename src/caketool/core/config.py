@@ -380,7 +380,9 @@ class CatalogConfig(_Section):
     ``local`` (default) keeps one YAML file per group version under ``uri`` (a directory,
     or an fsspec URL such as ``gs://bucket/features``; default ``.caketool/features``).
     ``dbt`` reads groups from ``meta.caketool`` of the models in a dbt ``manifest.json``
-    (``uri``); it is read-only. ``options`` are passed to the backend.
+    (``uri``); it is read-only. ``feast`` keeps groups as feature views in the Feast
+    registry at ``uri`` (``feast`` extra; options ``project``, ``table``, ``manifest``,
+    ``connection``). ``options`` are passed to the backend.
     """
 
     backend: str = "local"

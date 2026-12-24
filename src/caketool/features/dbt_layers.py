@@ -327,13 +327,35 @@ def approximate_features(build: dict[str, Any] | None) -> list[str]:
     return list((build or {}).get("approximate") or [])
 
 
-def model_approximate(manifest: dict[str, Any], name: str) -> list[str]:
-    """Approximate features of dbt model ``name`` in a parsed manifest (none if it is not two-layer)."""
+def _model_meta(manifest: dict[str, Any], name: str) -> dict[str, Any] | None:
     for node in manifest.get("nodes", {}).values():
         if node.get("resource_type") == "model" and node.get("name") == name:
-            meta = (node.get("config") or {}).get("meta") or node.get("meta") or {}
-            return approximate_features(meta.get("caketool_build"))
-    return []
+            return (node.get("config") or {}).get("meta") or node.get("meta") or {}
+    return None
 
 
-__all__ = ["PARTIAL_DATE", "approximate_features", "export_dbt_layers", "model_approximate", "partials_name"]
+def model_approximate(manifest: dict[str, Any], name: str) -> list[str]:
+    """Approximate features of dbt model ``name`` in a parsed manifest (none if it is not two-layer)."""
+    meta = _model_meta(manifest, name)
+    return approximate_features(meta.get("caketool_build")) if meta else []
+
+
+def model_group(manifest: dict[str, Any], name: str) -> FeatureGroup | None:
+    """The group dbt model ``name`` was generated from (its ``meta.caketool``), if any."""
+    meta = _model_meta(manifest, name)
+    if not meta or not meta.get("caketool"):
+        return None
+    try:
+        return FeatureGroup.model_validate(meta["caketool"])
+    except Exception as e:
+        raise ConfigError(f"Invalid meta.caketool in dbt model {name}: {e}") from e
+
+
+__all__ = [
+    "PARTIAL_DATE",
+    "approximate_features",
+    "export_dbt_layers",
+    "model_approximate",
+    "model_group",
+    "partials_name",
+]

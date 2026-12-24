@@ -10,7 +10,7 @@
 - `select_features`: selection steps (plugin kind ``selector``) run on training rows
   only: ``missing``, ``constant``, ``correlation``, ``stability``, ``importance``.
 - `FeatureEncoders`: target and WOE encoders fitted inside the model, out of fold.
-- Feature groups and catalogs (plugin kind ``catalog``): ``local`` and ``dbt``;
+- Feature groups and catalogs (plugin kind ``catalog``): ``local``, ``dbt`` and ``feast``;
   `expand_groups` resolves ``features.groups`` into tables and aggregations.
 """
 
@@ -23,6 +23,7 @@ from .dbt_layers import export_dbt_layers
 from .encoders import FeatureEncoders, WOEColumn
 from .engines import FeatureEngine, PandasEngine
 from .expr import Expr, evaluate, parse_expr
+from .feast_catalog import FeastCatalog
 from .plan import FeaturePlan, build_plan
 from .selection import SelectionContext, SelectionResult, select_features, selector
 
@@ -31,6 +32,7 @@ _plugins.register_lazy("engine", "bigquery", "caketool.features.sql_engines:BigQ
 
 __all__ = [
     "DbtCatalog",
+    "FeastCatalog",
     "DbtModel",
     "Expr",
     "export_dbt_layers",

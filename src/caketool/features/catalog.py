@@ -7,6 +7,8 @@ A catalog is a plugin of kind ``catalog``:
 - ``dbt``: groups defined in ``meta.caketool`` of dbt models, read from a dbt
   ``manifest.json``. Read-only. Tables whose source is ``{type: dbt, table: <model>}``
   resolve to the model's BigQuery relation through the same manifest.
+- ``feast``: groups as Feast feature views in a Feast registry (``feast`` extra), see
+  `caketool.features.feast_catalog`.
 
 `expand_groups` turns the ``groups`` of a `FeaturesConfig` into plain tables,
 aggregations and derived features, so engines never see groups.
@@ -135,6 +137,24 @@ class LocalCatalog(FeatureCatalog):
         return group
 
 
+def bind_dbt_sources(group: FeatureGroup, manifest: str | None, connection: str | None) -> FeatureGroup:
+    """Point the group's dbt table sources at ``manifest`` and ``connection`` where they set none."""
+    if manifest is None and connection is None:
+        return group
+    tables = {}
+    for name, table in group.tables.items():
+        source = table.source
+        if source.type == "dbt":
+            update: dict[str, Any] = {}
+            if manifest is not None and "manifest" not in source.options:
+                update["options"] = {**source.options, "manifest": manifest}
+            if source.connection is None and connection is not None:
+                update["connection"] = connection
+            source = source.model_copy(update=update)
+        tables[name] = table.model_copy(update={"source": source})
+    return group.model_copy(update={"tables": tables})
+
+
 class DbtCatalog(FeatureCatalog):
     """Groups from ``meta.caketool`` of the models in a dbt ``manifest.json`` (``uri``).
 
@@ -166,18 +186,7 @@ class DbtCatalog(FeatureCatalog):
         return sorted(groups, key=lambda g: (g.name, g.version))
 
     def _with_manifest(self, group: FeatureGroup) -> FeatureGroup:
-        tables = {}
-        for name, table in group.tables.items():
-            source = table.source
-            if source.type == "dbt":
-                update: dict[str, Any] = {}
-                if "manifest" not in source.options:
-                    update["options"] = {**source.options, "manifest": self.uri}
-                if source.connection is None and self.connection is not None:
-                    update["connection"] = self.connection
-                source = source.model_copy(update=update)
-            tables[name] = table.model_copy(update={"source": source})
-        return group.model_copy(update={"tables": tables})
+        return bind_dbt_sources(group, self.uri, self.connection)
 
 
 plugins.register("catalog", "local", LocalCatalog)

@@ -311,3 +311,12 @@ def test_cli_export_layers_and_verify_reads_approximate(tmp_path, monkeypatch):
     verify = ["features", "verify", "hn.activity", "--backend", "local", "--catalog", str(tmp_path / "cat")]
     runner.invoke(app, [*verify, "--manifest", str(manifest)])
     assert seen["approximate"] == ["hn_activity_ev_kind_nunique_w30d", "hn_activity_ev_kind_nunique"]
+
+    # The catalog's definition must be the one the dbt model was generated from.
+    other = _group().model_copy(update={"derived": []})
+    LocalCatalog(str(tmp_path / "other")).publish(other)
+    seen.clear()
+    verify = ["features", "verify", "hn.activity", "--backend", "local", "--catalog", str(tmp_path / "other")]
+    result = runner.invoke(app, [*verify, "--manifest", str(manifest)])
+    assert result.exit_code == 1 and "another definition" in result.output, result.output
+    assert not seen  # refused before recomputing anything

@@ -40,6 +40,8 @@ parquet = ["pyarrow>=14.0"]
 gcs = ["gcsfs>=2024.2"]
 bigquery = ["google-cloud-bigquery>=3.11", "db-dtypes>=1.1", "pyarrow>=14.0"]
 duckdb = ["duckdb>=1.0"]
+# Not in "all": Feast needs Python 3.11+ and pandas < 3.
+feast = ["feast[gcp]>=0.60; python_version >= '3.11'"]
 all = [
     "caketool[xgboost]",
     "caketool[lightgbm]",

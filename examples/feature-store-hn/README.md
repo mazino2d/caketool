@@ -27,6 +27,12 @@ On dev data (December 2026, 1 user in 50, 14 Mondays): baseline AUC 0.853 over 5
 recency feature adds +0.0008 ± 0.0007 (better in 4 of 5 folds); test AUC 0.824; scores from
 the snapshots equal scores from raw on 2,000 users.
 
+With `--feast-registry gs://dataplatform-as-se1-dev-feast-registry/registry.db` (and
+`caketool[feast]`, Python 3.11+), the groups come from the Feast registry that data-platform
+publishes to instead of the dbt manifest, and a sixth step reads the snapshot through Feast's
+`get_historical_features`. On dev data, steps 1 to 5 give the same results as with the dbt
+catalog, and Feast returns exactly the values of the dbt table.
+
 The same from the shell:
 
 ```bash
