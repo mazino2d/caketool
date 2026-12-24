@@ -223,3 +223,24 @@ def features_verify(
     if not report.ok:
         raise fail("verify failed" if report.rows else "no rows in the snapshot")
     typer.echo(f"ok: {len(report.mismatches)} features match")
+
+
+@features_app.command("evaluate")
+@cli_errors
+def features_evaluate(
+    config: Annotated[Path, typer.Argument(help="Experiment YAML with every feature (baseline + new).")],
+    new: Annotated[list[str], typer.Option("--new", "-n", help="New feature or feature group; repeatable.")],
+    folds: Annotated[int, typer.Option("--folds", help="Cross-validation folds.")] = 5,
+    json_out: Annotated[Path | None, typer.Option("--json", help="Also write the report as JSON.")] = None,
+) -> None:
+    """Does a new feature help? Train with and without it on the same folds and compare."""
+    import json
+
+    from caketool.core.config import load_config
+    from caketool.features.evaluation import evaluate_features
+
+    report = evaluate_features(load_config(config), new, folds=folds)
+    typer.echo(report.summary())
+    if json_out is not None:
+        json_out.write_text(json.dumps(report.to_dict(), indent=2, default=str), encoding="utf-8")
+        typer.echo(f"wrote {json_out}")

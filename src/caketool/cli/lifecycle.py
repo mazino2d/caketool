@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -142,6 +142,17 @@ def predict(
             "--table", help="Related table for features, name=path (default: the training sources); repeatable."
         ),
     ] = None,
+    snapshots: Annotated[
+        str | None,
+        typer.Option(
+            "--snapshots", help="dbt manifest.json: read feature groups from their daily snapshots, not raw tables."
+        ),
+    ] = None,
+    snapshot_date: Annotated[
+        str | None, typer.Option("--snapshot-date", help="Snapshot to read, YYYY-MM-DD (default: the latest).")
+    ] = None,
+    project: Annotated[str | None, typer.Option("--project", help="BigQuery project for --snapshots.")] = None,
+    location: Annotated[str | None, typer.Option("--location", help="BigQuery location for --snapshots.")] = None,
     uri: UriOption = ".caketool",
 ) -> None:
     """Batch-score a file with a registered model (building its features, if any)."""
@@ -155,8 +166,15 @@ def predict(
         if not sep or not name or not path:
             raise ConfigError(f"--table {item!r} must look like name=path")
         tables[name] = FileSource(path)
+    target: Any = model
+    if snapshots is not None:
+        from caketool.features.store import GroupSnapshots
+        from caketool.serving import Predictor
+
+        store = GroupSnapshots(snapshots, project=project, location=location)
+        target = Predictor.from_registry(model, uri, snapshots=store, snapshot_date=snapshot_date)
     out = run_batch_inference(
-        model,
+        target,
         input,
         output,
         registry=uri,

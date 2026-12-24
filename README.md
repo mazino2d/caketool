@@ -240,6 +240,30 @@ for small counts, about 0.5% off for large ones, and `verify` allows 2% there); 
 a daily run stays flat instead of growing with the history. It needs windows of whole days
 and every aggregation into the main table, on a table with a `time_column`.
 
+#### Batch scoring and evaluating features
+
+Batch scoring can read a model's feature groups from their dbt snapshots instead of
+recomputing them; the experiment's own features are still built from raw:
+
+```bash
+caketool predict churn@prod -i users.parquet -o scores.parquet --snapshots target/manifest.json --snapshot-date 2026-12-24
+```
+
+```python
+store = GroupSnapshots("target/manifest.json", project="my-project")
+Predictor.from_registry("churn@prod", snapshots=store).predict_frame(users)  # latest snapshot
+```
+
+A missing snapshot, or a model exported from another definition of the group, raises.
+Entities not in a snapshot (no rows in its lookback) get counts of 0 and missing values,
+exactly as training computes them, as long as the group's windows fit in the lookback.
+
+Does a new feature help? `caketool features evaluate experiment.yaml --new <feature or group>`
+trains with and without it on the same folds and reports the metric difference ± its standard
+deviation, the folds it wins, and each new feature's importance, missing rate and PSI (earliest
+vs latest quarter by `data.time_column`). `examples/feature-store-hn/` runs the whole flow on
+Hacker News data.
+
 ## What each step does
 
 | Step | What caketool does for you |

@@ -251,6 +251,13 @@ def _agg_sql(step: AggStep, d: Dialect, r: str) -> list[str]:
             cols.append(f"CAST(COUNT({col}) AS {d.float_type}) AS {name}")
         elif out.func == "nunique":
             cols.append(f"CAST(COUNT(DISTINCT {col}) AS {d.float_type}) AS {name}")
+        elif d.name == "bigquery" and out.func in ("sum", "mean", "std"):
+            # BigQuery adds FLOAT64 in a different order every run (results differ by ~1e-14,
+            # enough to change a model): sum in BIGNUMERIC, exact and the same every run.
+            # NaN and infinities count as missing.
+            f = f"CAST({col} AS FLOAT64)"
+            exact = f"CAST(IF(IS_NAN({f}) OR IS_INF({f}), NULL, {f}) AS BIGNUMERIC)"
+            cols.append(f"CAST({_AGG[out.func]}({exact}) AS {d.float_type}) AS {name}")
         else:
             cols.append(f"CAST({_AGG[out.func]}(CAST({col} AS {d.float_type})) AS {d.float_type}) AS {name}")
     return cols
