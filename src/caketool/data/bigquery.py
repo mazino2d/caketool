@@ -20,6 +20,22 @@ from caketool.core.errors import ConfigError
 from .sources import SourceInfo, _fingerprint, resolve_options
 
 
+def to_frame(result: Any) -> pd.DataFrame:
+    """``result.to_dataframe()`` for a query job or rows, falling back to the REST API.
+
+    With ``google-cloud-bigquery-storage`` installed (Feast and other packages pull it in)
+    the client downloads through the Storage Read API, which needs
+    ``bigquery.readsessions.create``; when that is denied, download again over REST
+    (the query is not run again).
+    """
+    try:
+        return result.to_dataframe()
+    except Exception as e:
+        if "readsessions" not in str(e):
+            raise
+        return result.to_dataframe(create_bqstorage_client=False)
+
+
 def bigquery_module() -> Any:
     """The ``google.cloud.bigquery`` module, with an install hint if it is missing."""
     check_dependencies("google.cloud.bigquery")
@@ -82,7 +98,7 @@ class BigQuerySource:
         if self.table is not None:
             kind = getattr(self.client.get_table(self.table), "table_type", "TABLE")
             if kind in (None, "TABLE", "EXTERNAL", "SNAPSHOT"):
-                return self.client.list_rows(self.table).to_dataframe()
+                return to_frame(self.client.list_rows(self.table))
             # views (dbt staging models) cannot be listed: query them
             return self._query(f"SELECT * FROM {self.sql_ref()}")
         assert self.query is not None
@@ -99,7 +115,7 @@ class BigQuerySource:
         config = bigquery.QueryJobConfig()
         if self.max_bytes_billed is not None:
             config.maximum_bytes_billed = int(self.max_bytes_billed)
-        return self.client.query(sql, job_config=config).to_dataframe()
+        return to_frame(self.client.query(sql, job_config=config))
 
 
 def bigquery_source(config: SourceConfig, connection: ConnectionConfig | None = None) -> BigQuerySource:
