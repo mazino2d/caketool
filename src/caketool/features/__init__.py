@@ -19,6 +19,7 @@ from caketool.core.registry import plugins as _plugins
 from .build import FeatureBuild, build_features, get_engine, resolve_tables
 from .catalog import DbtCatalog, FeatureCatalog, LocalCatalog, expand_groups, get_catalog, group_usage, parse_ref
 from .dbt_export import DbtModel, export_dbt_model, verify_snapshot
+from .dbt_layers import export_dbt_layers
 from .encoders import FeatureEncoders, WOEColumn
 from .engines import FeatureEngine, PandasEngine
 from .expr import Expr, evaluate, parse_expr
@@ -32,6 +33,7 @@ __all__ = [
     "DbtCatalog",
     "DbtModel",
     "Expr",
+    "export_dbt_layers",
     "export_dbt_model",
     "verify_snapshot",
     "FeatureCatalog",

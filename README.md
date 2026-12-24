@@ -231,6 +231,15 @@ in `meta.caketool`, so the dbt catalog serves it. Train on the same rule with
 day, so a row of day D sees events before 00:00 of D. `verify` recomputes a stable sample
 of one snapshot (default the latest) with caketool and fails on any mismatch.
 
+`--layers 2` exports two models instead: `<group>_partials_v1` holds, per entity and day,
+the counts, sums, sums of squares, minimum, maximum and distinct-value sketches the
+aggregations need, and each run rebuilds only the last `--reload` days (default `30d`, for
+rows that arrive late or change); `<group>_v1` adds up the partials of the days in each
+window. Same columns and values as one model (`nunique` uses BigQuery HyperLogLog++: exact
+for small counts, about 0.5% off for large ones, and `verify` allows 2% there); the cost of
+a daily run stays flat instead of growing with the history. It needs windows of whole days
+and every aggregation into the main table, on a table with a `time_column`.
+
 ## What each step does
 
 | Step | What caketool does for you |
