@@ -11,35 +11,59 @@ from .app import UriOption, app, cli_errors
 features_app = typer.Typer(help="Browse and publish feature groups.", no_args_is_help=True)
 app.add_typer(features_app, name="features")
 
-BackendOption = Annotated[str, typer.Option("--backend", help="Catalog backend: local or dbt.")]
+BackendOption = Annotated[str, typer.Option("--backend", help="Catalog backend: local, dbt or feast.")]
 CatalogOption = Annotated[
     str | None,
-    typer.Option("--catalog", help="Catalog location: a directory or URL (local), a manifest.json (dbt)."),
+    typer.Option(
+        "--catalog",
+        help="Catalog location: a directory or URL (local), a manifest.json (dbt), a registry path (feast).",
+    ),
+]
+CatalogOptions = Annotated[
+    list[str] | None,
+    typer.Option("--option", "-o", help="Catalog backend option KEY=VALUE, such as table=p.features.{model}."),
 ]
 ConfigOption = Annotated[
     Path | None, typer.Option("--config", "-c", help="Use the catalog of this experiment config's features.")
 ]
 
 
-def _catalog(backend: str, catalog: str | None, config: Path | None) -> Any:
+def _options(pairs: list[str] | None) -> dict[str, str]:
+    from .app import fail
+
+    options = {}
+    for pair in pairs or []:
+        key, sep, value = pair.partition("=")
+        if not sep or not key:
+            raise fail(f"--option {pair!r} is not KEY=VALUE")
+        options[key] = value
+    return options
+
+
+def _catalog(backend: str, catalog: str | None, config: Path | None, options: list[str] | None = None) -> Any:
     from caketool.core.config import CatalogConfig, load_config
     from caketool.features.catalog import get_catalog
 
     if config is not None:
         cfg = load_config(config)
         return get_catalog(cfg.features.catalog if cfg.features is not None else None)
-    return get_catalog(CatalogConfig(backend=backend, uri=catalog))
+    return get_catalog(CatalogConfig(backend=backend, uri=catalog, options=_options(options)))
 
 
 @features_app.command("list")
 @cli_errors
-def features_list(backend: BackendOption = "local", catalog: CatalogOption = None, config: ConfigOption = None) -> None:
+def features_list(
+    backend: BackendOption = "local",
+    catalog: CatalogOption = None,
+    config: ConfigOption = None,
+    option: CatalogOptions = None,
+) -> None:
     """List feature groups: latest version, owner, entity and feature count."""
     from caketool.core.config import FeaturesConfig
     from caketool.features.catalog import expand_groups
     from caketool.features.plan import build_plan
 
-    cat = _catalog(backend, catalog, config)
+    cat = _catalog(backend, catalog, config, option)
     groups = cat.list()
     if not groups:
         typer.echo("(none)")
@@ -62,13 +86,14 @@ def features_show(
     backend: BackendOption = "local",
     catalog: CatalogOption = None,
     config: ConfigOption = None,
+    option: CatalogOptions = None,
 ) -> None:
     """Show a group's definition, hash and the features it adds."""
     from caketool.core.config import FeaturesConfig
     from caketool.features.catalog import expand_groups, parse_ref
     from caketool.features.plan import build_plan
 
-    cat = _catalog(backend, catalog, config)
+    cat = _catalog(backend, catalog, config, option)
     group = cat.get(*parse_ref(ref))
     typer.echo(f"# {group.ref}  hash={group.hash[:12]}")
     typer.echo(yaml.safe_dump(group.model_dump(mode="json", exclude_defaults=True), sort_keys=False).rstrip())
@@ -82,14 +107,15 @@ def features_show(
 @cli_errors
 def features_publish(
     path: Annotated[Path, typer.Argument(help="YAML file with one feature group.")],
+    backend: BackendOption = "local",
     catalog: CatalogOption = None,
+    option: CatalogOptions = None,
 ) -> None:
-    """Publish a feature group to a local catalog (a published version never changes)."""
-    from caketool.core.config import CatalogConfig, FeatureGroup
-    from caketool.features.catalog import get_catalog
+    """Publish a feature group to a local or feast catalog (a published version never changes)."""
+    from caketool.core.config import FeatureGroup
 
     group = FeatureGroup.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-    published = get_catalog(CatalogConfig(uri=catalog)).publish(group)
+    published = _catalog(backend, catalog, None, option).publish(group)
     typer.echo(f"published {published.ref}  hash={published.hash[:12]}")
 
 
@@ -132,6 +158,7 @@ def features_export(
     backend: BackendOption = "local",
     catalog: CatalogOption = None,
     config: ConfigOption = None,
+    option: CatalogOptions = None,
 ) -> None:
     """Write a group's dbt model (daily feature snapshots) and its schema YAML."""
     from caketool.features.catalog import parse_ref
@@ -140,7 +167,7 @@ def features_export(
 
     from .app import fail
 
-    group = _catalog(backend, catalog, config).get(*parse_ref(ref))
+    group = _catalog(backend, catalog, config, option).get(*parse_ref(ref))
     if layers not in (1, 2):
         raise fail("--layers is 1 or 2")
     models = [export_dbt_model(group, lookback=lookback)] if layers == 1 else export_dbt_layers(group, lookback, reload)
@@ -175,6 +202,7 @@ def features_verify(
     backend: BackendOption = "dbt",
     catalog: CatalogOption = None,
     config: ConfigOption = None,
+    option: CatalogOptions = None,
 ) -> None:
     """Recompute a sample of a group's dbt model with caketool; exit 1 on any mismatch."""
     import json
@@ -184,14 +212,21 @@ def features_verify(
     from caketool.data.dbt import dbt_relation
     from caketool.features.catalog import parse_ref
     from caketool.features.dbt_export import model_name, snapshot_sql, verify_snapshot
-    from caketool.features.dbt_layers import model_approximate
+    from caketool.features.dbt_layers import model_approximate, model_group
 
     from .app import fail
 
-    cat = _catalog(backend, catalog, config)
+    cat = _catalog(backend, catalog, config, option)
     group = cat.get(*parse_ref(ref))
-    path = manifest or (getattr(cat, "uri", None) if backend == "dbt" else None)
+    path = manifest or (getattr(cat, "uri", None) if backend == "dbt" else getattr(cat, "manifest", None))
     parsed = json.loads(Path(path).read_text(encoding="utf-8")) if path else None
+    if parsed is not None:
+        published = model_group(parsed, model_name(group))
+        if published is not None and published.hash != group.hash:
+            raise fail(
+                f"The dbt model {model_name(group)} was generated from another definition of {group.ref} "
+                f"than the {backend} catalog's (hash {published.hash[:12]} vs {group.hash[:12]}): export it again"
+            )
     if relation is None:
         if parsed is None:
             raise fail("Give --relation, or --manifest / the dbt catalog to find the model")

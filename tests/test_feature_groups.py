@@ -295,3 +295,16 @@ class TestCli:
         assert out.exit_code == 1 and "not in the catalog" in out.output
         out = runner.invoke(app, ["features", "usage", "team.activity", "--uri", str(tmp_path / ".caketool")])
         assert out.exit_code == 0 and "(none)" in out.output
+
+
+def test_feast_catalog_without_feast_names_the_extra(tmp_path):
+    import importlib.util
+
+    if importlib.util.find_spec("feast") is not None:
+        pytest.skip("feast is installed")
+    from caketool.core.config import CatalogConfig
+    from caketool.features import get_catalog
+
+    cat = get_catalog(CatalogConfig(backend="feast", uri=str(tmp_path / "registry.db")))
+    with pytest.raises(ConfigError, match=r"caketool\[feast\]"):
+        cat.list()
