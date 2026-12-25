@@ -40,7 +40,14 @@ NEW = ["recent_items_count_w1d", "recent_items_count_w3d", "recent_share_3d_30d"
 
 
 def config(
-    manifest: str, project: str, scratch: str, labels: str, sample: int, since: str, catalog: dict | None = None
+    manifest: str,
+    project: str,
+    scratch: str,
+    labels: str,
+    sample: int,
+    since: str,
+    catalog: dict | None = None,
+    vertex: str | None = None,
 ) -> caketool.ExperimentConfig:
     """Churn experiment: the two groups from the catalog plus a new recency feature."""
     return caketool.load_config(
@@ -71,7 +78,9 @@ def config(
             },
             "split": {"method": "group", "test_size": 0.2},
             "model": {"type": "lightgbm", "params": {"n_estimators": 300, "learning_rate": 0.05, "verbose": -1}},
-            "tracking": {"uri": str(HERE / ".caketool")},
+            # runs go to Vertex AI Experiments when given a vertex:// uri, else to the local store;
+            # the model registry stays local either way
+            "tracking": {"backend": "vertex", "uri": vertex} if vertex else {"uri": str(HERE / ".caketool")},
             "registry": {"uri": str(HERE / ".caketool")},
             "features": {
                 "engine": "bigquery",
@@ -117,6 +126,11 @@ def main() -> None:
     p.add_argument("--sample", type=int, default=50, help="Keep 1 user in N.")
     p.add_argument("--since", default="2026-09-01", help="First Monday of the training labels.")
     p.add_argument("--feast-registry", help="Read the groups from this Feast registry instead of the manifest.")
+    p.add_argument(
+        "--vertex",
+        metavar="URI",
+        help="Log the runs to Vertex AI Experiments: vertex://<project>/<location>/<bucket> (caketool[vertex]).",
+    )
     args = p.parse_args()
     manifest = str(Path(args.manifest).resolve())
     import json
@@ -146,7 +160,7 @@ def main() -> None:
         print(f"group {g.ref:<18} entity={g.entity:<10} owner={g.owner}  {(g.description or '').strip()[:70]}")
 
     # 2. Evaluate: does the new recency feature help on top of the groups?
-    cfg = config(manifest, args.project, args.scratch_dataset, labels, args.sample, args.since, catalog)
+    cfg = config(manifest, args.project, args.scratch_dataset, labels, args.sample, args.since, catalog, args.vertex)
     df = data_source(cfg.data, cfg.connections).read()
     print(f"\n{len(df)} labelled rows, {df['user_name'].nunique()} users, {df['as_of'].nunique()} Mondays")
     report = evaluate_features(cfg, NEW, df=df, folds=5)

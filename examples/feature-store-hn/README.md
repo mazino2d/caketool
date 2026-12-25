@@ -33,6 +33,12 @@ publishes to instead of the dbt manifest, and a sixth step reads the snapshot th
 `get_historical_features`. On dev data, steps 1 to 5 give the same results as with the dbt
 catalog, and Feast returns exactly the values of the dbt table.
 
+With `--vertex vertex://dataplatform-as-se1-dev/asia-southeast1/dataplatform-as-se1-dev-ml-runs`
+(and `caketool[vertex]`), the runs go to Vertex AI Experiments (experiment `hn-churn`) and
+their artifacts to that bucket; the model registry stays local. On dev data the results are
+the same as with the local tracker, and the model registered from the Vertex run scores the
+same as one registered from a local run.
+
 The same from the shell:
 
 ```bash
