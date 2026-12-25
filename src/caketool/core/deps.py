@@ -16,6 +16,7 @@ _INSTALL_HINTS = {
     "optuna": "caketool[optuna]",
     "mlflow": "caketool[mlflow]",
     "wandb": "caketool[wandb]",
+    "google.cloud.aiplatform": "caketool[vertex]",
     "fastapi": "caketool[serve]",
     "uvicorn": "caketool[serve]",
     "httpx": "caketool[serve]",

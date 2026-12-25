@@ -28,6 +28,7 @@ pip install "caketool[optuna]"       # hyperparameter tuning
 pip install "caketool[serve]"        # online serving (FastAPI)
 pip install "caketool[mlflow]"       # MLflow tracker and model registry
 pip install "caketool[wandb]"        # Weights & Biases tracker
+pip install "caketool[vertex]"       # Vertex AI Experiments tracker (not in [all])
 pip install "caketool[parquet]"      # Parquet input/output
 pip install "caketool[gcs]"          # gs:// files
 pip install "caketool[bigquery]"     # BigQuery sources and feature engine
@@ -49,7 +50,21 @@ caketool serve churn@prod                         # POST /predict, GET /health, 
 ```
 
 Everything is stored under `.caketool/` (SQLite + files). Point `tracking.backend` and
-`registry.backend` at `mlflow` to use an MLflow server instead.
+`registry.backend` at `mlflow` to use an MLflow server instead, or `tracking.backend` at
+`wandb` or `vertex`. With `vertex`, runs go to Vertex AI Experiments and their artifacts to
+Cloud Storage; every part of the uri is explicit, so nothing falls back to the default
+project of the credentials:
+
+```yaml
+tracking:
+  backend: vertex
+  uri: vertex://my-project/asia-southeast1/my-runs-bucket   # [/prefix]
+```
+
+The tracker never creates a Vertex TensorBoard (which is billed): Vertex keeps params and
+the latest value of each metric, and the full metric history goes to `metrics.jsonl` next
+to the run's artifacts when it ends. Experiment names are lowercase letters, digits and
+hyphens.
 
 ## Quick start (Python)
 
@@ -321,7 +336,7 @@ pruned.
 | `caketool.data` | Data sources, quality checks, fingerprints, schema, splitters, loading |
 | `caketool.features` | Feature plans, expression language, pandas/DuckDB/BigQuery engines, feature selection |
 | `caketool.modeling` | Model adapters, preprocessing, metrics, evaluator, tuning, `Trainer` |
-| `caketool.tracking` | `start_run`, local tracker, MLflow and W&B trackers, run queries |
+| `caketool.tracking` | `start_run`, local tracker, MLflow, W&B and Vertex AI trackers, run queries |
 | `caketool.registry` | Model versions, aliases, promotion gates; local and MLflow registries |
 | `caketool.serving` | Model bundle, predictor, prediction log, FastAPI app |
 | `caketool.monitoring` | Reference profiles, drift detection, performance with delayed ground truth |

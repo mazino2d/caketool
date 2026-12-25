@@ -47,6 +47,14 @@ jobs:
       run: |
         pytest tests/test_feast_catalog.py tests/test_feature_groups.py tests/test_dbt_export.py tests/test_dbt_layers.py -v --tb=short
 
+  vertex:
+    uses: mazino2d/github-workflows/.github/workflows/python-ci.yml@v1
+    with:
+      python-version: "3.12"
+      install: pip install -e ".[dev,vertex]"
+      run: |
+        pytest tests/test_vertex_tracker.py -v --tb=short
+
   # Build the wheel, install it into a clean venv with core dependencies only
   # (not editable) and run the example smoke script. Catches packaging and
   # missing-dependency errors that the editable test install hides.
