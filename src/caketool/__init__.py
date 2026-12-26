@@ -6,7 +6,7 @@ with one config and one interface from experiment to serving:
 - **core**: validated experiment config (YAML + overrides), plugin registry, seeding,
   environment capture.
 - **data**: data sources (local or ``gs://`` CSV/Parquet, source plugins), data quality
-  checks, dataset/split fingerprints, schema inference and enforcement, reproducible
+  checks, dataset/split fingerprints, schema inference and drift-aware validation, reproducible
   splitters (random, stratified, time, group, k-fold).
 - **features**: point-in-time aggregates of related tables, derived columns in a
   portable expression language, and feature selection on training rows.
@@ -22,7 +22,7 @@ with one config and one interface from experiment to serving:
   (PSI, JS, KS, chi-square) and performance over time with delayed ground truth.
 - **pipelines**: the lifecycle as plain functions (`run_training_pipeline`,
   ``reproduce_run``, ``run_batch_inference``, ``run_monitoring``) for any scheduler.
-- **cli**: ``caketool init | train | runs | models | reproduce | register | promote |
+- **cli**: ``caketool init | check | train | runs | models | reproduce | register | promote |
   eval | predict | serve | drift``.
 
 Quick start

@@ -41,13 +41,35 @@ pip install "caketool[all]"
 
 ```bash
 caketool init config.yaml --name churn --target churned --data data/churn.csv
+caketool check config.yaml --fail-on warn        # quality checks without training
 caketool train config.yaml --promote prod        # checks → split → fit → evaluate → track → register → promote
 caketool runs list -m test.auc
+caketool check data/new.csv --against churn@prod  # schema checks without predicting
 caketool predict churn@prod -i data/new.csv -o out/pred.csv --id customer_id --log-dir .caketool/predictions
 caketool drift churn@prod --log-dir .caketool/predictions --fail-on drift
 caketool reproduce <run_id>                       # exit 1 if the metrics differ
 caketool serve churn@prod                         # POST /predict, GET /health, GET /metadata
 ```
+
+Use `caketool check` as a CI or pre-flight gate. The config mode loads the configured
+data, builds configured features, and runs the same pre-split quality checks as training
+(including `data.checks` and `data.check_params`); it does not split, fit or track a run.
+The `--against` mode reads a CSV or Parquet with the model's input feature columns
+(already built if needed) and checks its saved schema in the local registry (`--uri`).
+Both modes report findings and exit 2 when they reach `--fail-on error|warn|never`.
+The default is `data.fail_on` for configs and `error` for schemas; operational errors
+(e.g. an unknown model) still fail even with `never`.
+
+New schemas record training missing rates and empirical finite numeric p01/p99
+bounds. `DataSchema.check` reports observed null rates and, for known categorical
+baselines, distinct unseen values and their fraction of all rows in
+`SchemaReport.column_stats`. It warns on missing-rate increases of at least 10
+percentage points and 2× the baseline (any new missing values in non-nullable
+columns still warn), and when more than 10% of finite inputs (at least two values)
+fall outside the training p01/p99 bounds. Customize these with `null_rate_increase`,
+`null_rate_ratio`, `tail_rate` and `tail_min_count` keyword arguments. Rates describe
+the checked batch, so small batches can be noisy; existing min/max and unseen
+category warnings still apply. Old bundles load without the new baseline statistics.
 
 Everything is stored under `.caketool/` (SQLite + files). Point `tracking.backend` and
 `registry.backend` at `mlflow` to use an MLflow server instead, or `tracking.backend` at
