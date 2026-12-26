@@ -130,7 +130,7 @@ def init(
     typer.echo(f"Wrote {path}. Next: caketool train {path}")
 
 
-from . import features, lifecycle, listing  # noqa: E402,F401  (register commands)
+from . import checks, features, lifecycle, listing  # noqa: E402,F401  (register commands)
 
 
 def main() -> None:

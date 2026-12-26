@@ -26,12 +26,20 @@ df.assign(a=df.a + 3).drop(columns="target").to_csv("data/shifted.csv", index=Fa
 PY
 
 caketool init config.yaml --name smoke
+caketool check config.yaml --set 'data.id_columns=[id]' --fail-on error
 caketool train config.yaml --set 'data.id_columns=[id]' --promote prod > train.log
 grep -q "promoted: smoke:1 -> @prod" train.log
 run_id="$(sed -n 's/^run: //p' train.log)"
 caketool runs list -m test.auc | grep "$run_id" > /dev/null
 caketool models list | grep "@prod=v1" > /dev/null
 caketool reproduce "$run_id" | grep identical > /dev/null
+caketool check data/new.csv --against smoke@prod --fail-on error
+if caketool check data/shifted.csv --against smoke@prod --fail-on warn > check.log; then
+  echo "expected schema warnings on shifted data" >&2; exit 1
+else
+  test "$?" -eq 2
+fi
+grep -q "WARN tails" check.log
 caketool predict smoke@prod -i data/new.csv -o out/pred.csv --id id --log-dir .caketool/predictions
 test "$(wc -l < out/pred.csv)" -eq 801
 caketool eval smoke@prod -d data/train.csv | grep auc > /dev/null
